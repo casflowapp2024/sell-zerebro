@@ -1,0 +1,99 @@
+# Production Docker Compose for Coolify
+# Deploy as a Docker Compose resource in Coolify pointing to this file.
+# Set your domains in Coolify:
+#   - web:   https://zerebro.com, https://www.zerebro.com, https://app.zerebro.com, https://*.zerebro.com
+#   - api:   https://api.zerebro.com
+#   - agent: internal only (no public domain required)
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-zerebro}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      POSTGRES_DB: ${DB_NAME:-zerebro}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-zerebro} -d ${DB_NAME:-zerebro}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ../../apps/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    expose:
+      - "8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      HTTP_PORT: "8080"
+      DB_CONNECTION: postgres
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${DB_USER:-zerebro}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      DB_NAME: ${DB_NAME:-zerebro}
+      DB_SSL_MODE: disable
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      INTERNAL_AGENT_SECRET: ${INTERNAL_AGENT_SECRET:?INTERNAL_AGENT_SECRET is required}
+      AGENT_SERVICE_URL: http://agent:8000
+      ROOT_DOMAIN: ${ROOT_DOMAIN:-zerebro.com}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://zerebro.com,https://www.zerebro.com,https://app.zerebro.com}
+      BUCKET_NAME: ${BUCKET_NAME:-}
+      BUCKET_REGION: ${BUCKET_REGION:-auto}
+      BUCKET_ENDPOINT: ${BUCKET_ENDPOINT:-}
+      BUCKET_ACCESS_KEY_ID: ${BUCKET_ACCESS_KEY_ID:-}
+      BUCKET_SECRET_ACCESS_KEY: ${BUCKET_SECRET_ACCESS_KEY:-}
+      BUCKET_PUBLIC_URL: ${BUCKET_PUBLIC_URL:-}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  web:
+    build:
+      context: ../../apps/web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_ROOT_DOMAIN: ${ROOT_DOMAIN:-zerebro.com}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.zerebro.com}
+    restart: unless-stopped
+    expose:
+      - "3000"
+    depends_on:
+      - api
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      API_URL: http://api:8080
+      NEXT_PUBLIC_ROOT_DOMAIN: ${ROOT_DOMAIN:-zerebro.com}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.zerebro.com}
+      INTERNAL_API_SECRET: ${INTERNAL_AGENT_SECRET:?INTERNAL_AGENT_SECRET is required}
+
+  agent:
+    build:
+      context: ../../apps/agent
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql://${DB_USER:-zerebro}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-zerebro}
+      ZEREBRO_API_URL: http://api:8080
+      INTERNAL_AGENT_SECRET: ${INTERNAL_AGENT_SECRET:?INTERNAL_AGENT_SECRET is required}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+
+volumes:
+  postgres_data:

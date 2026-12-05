@@ -1,0 +1,18 @@
+# Optional Caddy configuration if you later choose 100% self-hosted On-Demand TLS
+# instead of Cloudflare for SaaS Custom Hostnames.
+# Caddy asks the Go API whether a requested custom domain is registered & active
+# before issuing a Let's Encrypt certificate on the fly.
+{
+	on_demand_tls {
+		ask http://api:8080/internal/tls/allow
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	reverse_proxy web:3000 {
+		header_up X-Forwarded-Host {host}
+	}
+}

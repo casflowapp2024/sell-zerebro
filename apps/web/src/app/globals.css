@@ -1,0 +1,26 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+:root {
+  --background: #faf9f6;
+  --foreground: #1a1816;
+  --primary: #1b5e3a;
+  --primary-foreground: #ffffff;
+  --muted: #f2efe9;
+  --muted-foreground: #6b655e;
+  --border: #e6e0d6;
+
+  /* Dynamic Storefront theme tokens (overridden per tenant in /store/[slug]) */
+  --store-primary: #a98259;
+  --store-accent: #6b1510;
+  --store-bg: #ffffff;
+  --store-surface: #faf7f2;
+  --store-ink: #2e1a12;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
