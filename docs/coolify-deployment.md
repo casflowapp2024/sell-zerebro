@@ -1,59 +1,101 @@
 # Guía de Despliegue en Coolify — Zerebro (`sell-zerebro`)
 
-Esta guía explica cómo desplegar el monorepo completo de **Zerebro** en un VPS con **Coolify** (solo 4 contenedores: `postgres`, `api`, `web`, `agent` — sin Chatwoot ni Redis).
+Esta guía documenta la arquitectura recomendada y probada en producción sobre **Coolify**: **4 recursos independientes** (1 base de datos PostgreSQL 16 + 3 aplicaciones conectadas al mismo monorepo con *Watch Paths* y *Network aliases*), sin Chatwoot ni Redis.
 
-## 1. Requisitos recomendados del servidor
-- **VPS:** 2 vCPU / 4 GB RAM (ej. Hetzner CPX21 o similar, ~\$8–\$12 USD/mes).
-- **DNS de `zerebro.com` en Cloudflare:**
-  - `A` `zerebro.com` → IP de tu servidor Coolify
-  - `A` `www.zerebro.com` → IP de tu servidor Coolify
-  - `A` `app.zerebro.com` → IP de tu servidor Coolify
-  - `A` `api.zerebro.com` → IP de tu servidor Coolify
-  - `A` `shops.zerebro.com` → IP de tu servidor Coolify (target para CNAME de dominios propios)
-  - `A` `*.zerebro.com` → IP de tu servidor Coolify (subdominios de tiendas `[slug].zerebro.com`)
-- **Almacenamiento S3:** Bucket en **Cloudflare R2** con dominio público `cdn.zerebro.com` (\$0 de egress).
+---
 
-## 2. Crear el recurso en Coolify
-1. En Coolify, crea un recurso nuevo tipo **Docker Compose** conectado a tu repositorio Git de `sell-zerebro`.
-2. Configura **Docker Compose Location** en: `deploy/coolify/docker-compose.yml`.
-3. Asigna los dominios en los servicios del Compose dentro de Coolify:
-   - **`web` (puerto `3000`):** `https://zerebro.com,https://www.zerebro.com,https://app.zerebro.com,https://*.zerebro.com`
-   - **`api` (puerto `8080`):** `https://api.zerebro.com`
-   - **`agent` y `postgres`:** Sin dominio público (red interna de Docker únicamente).
+## 1. Requisitos de servidor y DNS
+- **VPS recomendado:** 2 vCPU / 4 GB RAM (ej. Hetzner CPX21 o similar).
+- **Registros DNS** (ej. para `zerebro.app` en Cloudflare):
+  - `A` `zerebro.app` → IP de tu servidor Coolify
+  - `A` `www.zerebro.app` → IP de tu servidor Coolify
+  - `A` `app.zerebro.app` → IP de tu servidor Coolify
+  - `A` `apisell.zerebro.app` (o `api.zerebro.app`) → IP de tu servidor Coolify
+  - `A` `shops.zerebro.app` → IP de tu servidor Coolify (target `CNAME` para dominios propios)
+  - `A` `*.zerebro.app` → IP de tu servidor Coolify (subdominios de tiendas `[slug].zerebro.app`)
+- **Almacenamiento S3:** Bucket en **Cloudflare R2** con dominio público `cdn.zerebro.app` (0 USD de egress).
 
-## 3. Variables de entorno requeridas en Coolify
+---
+
+## 2. Topología de los 4 Recursos en Coolify
+
+Crea los 4 recursos dentro del mismo servidor/proyecto en Coolify (todos quedan en la red Docker `coolify`):
+
+| Recurso | Tipo en Coolify | Base Directory | Watch Paths | Puerto | Network Alias (`Edit Networking`) | Dominio(s) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`zerebro-db`** | Database (PostgreSQL 16) | — | — | `5432` | *(hostname interno de Coolify)* | *(sin dominio público)* |
+| **`api-sell-zerebro`** | Application (`Dockerfile`) | `/apps/api` | `apps/api/**` | `8080` | `api-sell-zerebro` | `https://apisell.zerebro.app` |
+| **`sell-zerebro-web`** | Application (`Dockerfile`) | `/apps/web` | `apps/web/**` | `3000` | `sell-zerebro-web` | `https://zerebro.app,https://www.zerebro.app,https://app.zerebro.app,https://*.zerebro.app` |
+| **`agent-sell-zerebro`** | Application (`Dockerfile`) | `/apps/agent` | `apps/agent/**` | `8000` | `agent-sell-zerebro` | *(sin dominio público)* |
+
+> **Importante sobre *Network aliases*:** Nunca uses el *Internal hostname* con timestamp (`xxxx-20261206T023103`) en tus variables de entorno, ya que cambia en cada redeploy. Configura siempre un **Network alias** fijo desde *Access → Edit Networking*.
+
+---
+
+## 3. Variables de Entorno por Servicio
+
+### `api-sell-zerebro`
 ```env
-DB_USER=zerebro
-DB_PASSWORD=<genera-una-clave-segura>
-DB_NAME=zerebro
+APP_ENV=production
+HTTP_PORT=8080
+ROOT_DOMAIN=zerebro.app
 
-JWT_SECRET=<genera-un-secreto-minimo-32-caracteres>
-INTERNAL_AGENT_SECRET=<genera-un-secreto-interno-compartido>
+# Datos internos de zerebro-db en Coolify
+DB_HOST=<hostname-interno-de-zerebro-db>
+DB_PORT=5432
+DB_USER=postgres
+DB_PASSWORD=<password-de-zerebro-db>
+DB_NAME=postgres
+DB_SSL_MODE=disable
 
-ROOT_DOMAIN=zerebro.com
-NEXT_PUBLIC_API_URL=https://api.zerebro.com
-CORS_ALLOWED_ORIGINS=https://zerebro.com,https://www.zerebro.com,https://app.zerebro.com
+# Seguridad (usa secretos aleatorios de 32+ caracteres)
+JWT_SECRET=<secreto-jwt>
+INTERNAL_AGENT_SECRET=<secreto-interno-compartido>
 
-# Cloudflare R2 (compatible con S3)
+# Comunicación interna por Network alias
+AGENT_SERVICE_URL=http://agent-sell-zerebro:8000
+CORS_ALLOWED_ORIGINS=https://zerebro.app,https://www.zerebro.app,https://app.zerebro.app
+
+# Opcional: Cloudflare R2 para fotos de productos y comprobantes
 BUCKET_NAME=zerebro-media
 BUCKET_REGION=auto
 BUCKET_ENDPOINT=https://<account_id>.r2.cloudflarestorage.com
 BUCKET_ACCESS_KEY_ID=<tu-access-key>
 BUCKET_SECRET_ACCESS_KEY=<tu-secret-key>
-BUCKET_PUBLIC_URL=https://cdn.zerebro.com
+BUCKET_PUBLIC_URL=https://cdn.zerebro.app
+```
 
-# Agente IA (opcional, solo si usas modo hybrid o full_ai)
-OPENAI_API_KEY=<tu-api-key>
+### `sell-zerebro-web`
+> **Importante:** Marca `API_URL`, `NEXT_PUBLIC_ROOT_DOMAIN` y `NEXT_PUBLIC_API_URL` como **Available at Buildtime** en Coolify porque Next.js evalúa `next.config.ts` (`rewrites`) durante `next build`.
+
+```env
+API_URL=http://api-sell-zerebro:8080
+NEXT_PUBLIC_ROOT_DOMAIN=zerebro.app
+NEXT_PUBLIC_API_URL=https://apisell.zerebro.app
+INTERNAL_API_SECRET=<mismo-valor-de-INTERNAL_AGENT_SECRET>
+```
+
+### `agent-sell-zerebro`
+```env
+APP_ENV=production
+DATABASE_URL=postgres://postgres:<password>@<hostname-interno-de-zerebro-db>:5432/postgres
+ZEREBRO_API_URL=http://api-sell-zerebro:8080
+INTERNAL_AGENT_SECRET=<mismo-valor-de-INTERNAL_AGENT_SECRET>
+OPENAI_API_KEY=<tu-api-key-openai>
 OPENAI_MODEL=gpt-4o-mini
 ```
 
-## 4. Conectar Meta WhatsApp Cloud API (Directo sin Chatwoot)
+---
+
+## 4. Conectar Meta WhatsApp Cloud API (Directo)
 1. En **Meta for Developers** → WhatsApp → Configuration → Webhook:
-   - **Callback URL:** `https://api.zerebro.com/webhooks/whatsapp`
-   - **Verify Token:** El mismo `webhook_verify_token` que configures en `/org/[id]/whatsapp`.
+   - **Callback URL:** `https://apisell.zerebro.app/webhooks/whatsapp`
+   - **Verify Token:** El mismo token configurado en `/org/[orgId]/whatsapp`.
    - Suscríbete al campo `messages`.
 
-## 5. Activar Dominios Personalizados (`www.lahornilleria.com`, etc.)
-El código de Zerebro ya incluye verificación DNS (`POST /orgs/:org_id/domains/:id/verify`), resolución automática en `apps/web/src/proxy.ts` y endpoint `/internal/tls/allow`:
-- **Opción recomendada (Cloudflare for SaaS):** Activa *Custom Hostnames* en Cloudflare (100 dominios gratis) con *Fallback Origin* apuntando a `shops.zerebro.com`. El cliente crea un `CNAME` hacia `shops.zerebro.com`, lo verifica desde el panel de Zerebro y Cloudflare emite el SSL automáticamente sin tocar Traefik en Coolify.
-- **Opción 100% self-hosted (Caddy On-Demand TLS):** Usa `deploy/coolify/Caddyfile` apuntando a `http://api:8080/internal/tls/allow`.
+---
+
+## 5. Dominios Personalizados (`www.tunegocio.com`)
+Zerebro ya incluye alta/verificación DNS en `/org/[orgId]/domains`, resolución automática en `apps/web/src/proxy.ts` y endpoint `/internal/tls/allow`:
+- **Opción recomendada (Cloudflare for SaaS):** Activa *Custom Hostnames* en Cloudflare (100 dominios gratis) con *Fallback Origin* apuntando a `shops.zerebro.app`. El cliente crea un `CNAME` hacia `shops.zerebro.app`, verifica desde el panel de Zerebro y Cloudflare emite el SSL automáticamente.
+- **Opción self-hosted:** Usa [deploy/coolify/Caddyfile](../deploy/coolify/Caddyfile) apuntando a `http://api-sell-zerebro:8080/internal/tls/allow`.
