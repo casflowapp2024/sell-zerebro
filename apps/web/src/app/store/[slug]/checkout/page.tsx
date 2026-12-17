@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, Copy, Minus, Plus, Trash2 } from "lucide-react";
 import { apiRequest, ApiError } from "@/lib/api/client";
+import { resolveStorefrontFonts } from "@/lib/fonts/storefrontFonts";
 import { useCartStore } from "@/store/cartStore";
 import type { DeliveryZone, PublicStorefront } from "@/types/zerebro";
 
@@ -175,6 +176,7 @@ export default function StoreCheckoutPage() {
   }
 
   const { organization, config } = store;
+  const { displayFontFamily, bodyFontFamily } = resolveStorefrontFonts(config.typography);
 
   return (
     <main
@@ -188,6 +190,7 @@ export default function StoreCheckoutPage() {
           "--store-ink": config.colors.ink,
           backgroundColor: "var(--store-bg)",
           color: "var(--store-ink)",
+          fontFamily: bodyFontFamily,
         } as React.CSSProperties
       }
     >
@@ -205,14 +208,16 @@ export default function StoreCheckoutPage() {
         </Link>
         <span
           className="ml-auto text-sm font-bold uppercase tracking-wide"
-          style={{ color: "var(--store-accent)" }}
+          style={{ color: "var(--store-accent)", fontFamily: displayFontFamily }}
         >
           {organization.name}
         </span>
       </header>
 
       <div className="max-w-2xl mx-auto px-4 pt-6 space-y-6">
-        <h1 className="text-2xl font-bold">Tu pedido</h1>
+        <h1 className="text-2xl font-bold" style={{ fontFamily: displayFontFamily }}>
+          Tu pedido
+        </h1>
 
         {items.length === 0 ? (
           <div

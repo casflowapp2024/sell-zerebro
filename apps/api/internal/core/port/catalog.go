@@ -37,6 +37,7 @@ type CatalogService interface {
 	GetProductByID(ctx context.Context, orgID, productID int64) (*domain.Product, error)
 	UpdateProduct(ctx context.Context, orgID, productID int64, p domain.Product) (*domain.Product, error)
 	DeleteProduct(ctx context.Context, orgID, productID int64) error
+	UploadProductImage(ctx context.Context, orgID int64, data []byte) (*domain.UploadedMedia, error)
 
 	// Public Storefront catalog reads by store slug
 	GetPublicCatalog(ctx context.Context, storeSlug string, search string) (domain.ProductCategories, domain.Products, error)

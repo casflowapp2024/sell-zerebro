@@ -2,18 +2,25 @@
 
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { MapPin, Package, Plus, Sparkles, Tag, Trash2, X } from "lucide-react";
+import { FileSpreadsheet, ImagePlus, Loader2, MapPin, Package, Plus, Sparkles, Tag, Trash2, Upload, X } from "lucide-react";
 import { catalogApi, deliveryApi } from "@/lib/api/zerebro";
 import { ApiError } from "@/lib/api/client";
+import { NumericInput } from "@/components/ui/NumericInput";
+import { CatalogImportExportModal } from "@/components/catalog/CatalogImportExportModal";
 import type { DeliveryZone, Product, ProductCategory } from "@/types/zerebro";
 
 type ViewMode = "products" | "categories" | "zones";
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
 function emptyProduct(): Product {
   return {
     name: "",
     description: "",
     category_id: null,
+    image_key: null,
+    image_url: null,
     product_type: "physical",
     digital_asset: { auto_deliver_on_paid: true, download_url: "", delivery_instructions: "" },
     is_active: true,
@@ -51,6 +58,10 @@ export default function CatalogAdminPage() {
   // Product modal state
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [savingProduct, setSavingProduct] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [showImportExportModal, setShowImportExportModal] = useState(false);
 
   // Quick zone form
   const [zoneName, setZoneName] = useState("");
@@ -81,6 +92,68 @@ export default function CatalogAdminPage() {
     };
   }, [params.orgId]);
 
+  useEffect(() => {
+    return () => {
+      if (imagePreviewUrl) {
+        URL.revokeObjectURL(imagePreviewUrl);
+      }
+    };
+  }, [imagePreviewUrl]);
+
+  function openProductModal(product: Product) {
+    setImagePreviewUrl(null);
+    setModalError(null);
+    setUploadingImage(false);
+    setEditingProduct(product);
+  }
+
+  function closeProductModal() {
+    setImagePreviewUrl(null);
+    setModalError(null);
+    setUploadingImage(false);
+    setEditingProduct(null);
+  }
+
+  async function handleProductImageSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !editingProduct) return;
+
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+      setModalError("La imagen debe ser JPG, PNG, WebP o GIF.");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setModalError("La imagen no puede superar los 5 MB.");
+      return;
+    }
+
+    const preview = URL.createObjectURL(file);
+    setImagePreviewUrl(preview);
+    setUploadingImage(true);
+    setModalError(null);
+    try {
+      const uploaded = await catalogApi.uploadProductImage(params.orgId, file);
+      setEditingProduct((prev) =>
+        prev
+          ? {
+              ...prev,
+              image_key: uploaded.image_key,
+              image_url: uploaded.image_url,
+            }
+          : prev
+      );
+      if (uploaded.image_url) {
+        setImagePreviewUrl(null);
+      }
+    } catch (err) {
+      setImagePreviewUrl(null);
+      setModalError(err instanceof ApiError ? err.message : "No se pudo subir la imagen.");
+    } finally {
+      setUploadingImage(false);
+    }
+  }
+
   async function handleCreateCategory(e: React.FormEvent) {
     e.preventDefault();
     if (!newCategoryName.trim()) return;
@@ -99,9 +172,9 @@ export default function CatalogAdminPage() {
 
   async function handleSaveProduct(e: React.FormEvent) {
     e.preventDefault();
-    if (!editingProduct) return;
+    if (!editingProduct || uploadingImage) return;
     setSavingProduct(true);
-    setError(null);
+    setModalError(null);
     try {
       if (editingProduct.id) {
         const updated = await catalogApi.updateProduct(params.orgId, editingProduct.id, editingProduct);
@@ -110,9 +183,9 @@ export default function CatalogAdminPage() {
         const created = await catalogApi.createProduct(params.orgId, editingProduct);
         setProducts((prev) => [...prev, created]);
       }
-      setEditingProduct(null);
+      closeProductModal();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "No se pudo guardar el producto.");
+      setModalError(err instanceof ApiError ? err.message : "No se pudo guardar el producto.");
     } finally {
       setSavingProduct(false);
     }
@@ -151,15 +224,25 @@ export default function CatalogAdminPage() {
           </p>
         </div>
 
-        {view === "products" && (
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setEditingProduct(emptyProduct())}
-            className="inline-flex items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 cursor-pointer"
+            onClick={() => setShowImportExportModal(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] bg-white px-4 py-2.5 text-sm font-medium hover:bg-[var(--muted)]/50 cursor-pointer"
           >
-            <Plus className="h-4 w-4" /> Nuevo producto
+            <FileSpreadsheet className="h-4 w-4 text-[var(--primary)]" /> Importar / Exportar
           </button>
-        )}
+
+          {view === "products" && (
+            <button
+              type="button"
+              onClick={() => openProductModal(emptyProduct())}
+              className="inline-flex items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2.5 text-sm font-medium text-white hover:opacity-90 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" /> Nuevo producto
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Inline sub-view navigation bar */}
@@ -218,20 +301,36 @@ export default function CatalogAdminPage() {
                 {products.map((p) => (
                   <tr key={p.id} className="hover:bg-[var(--muted)]/30">
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium">{p.name}</span>
-                        {p.is_featured && (
-                          <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
-                            <Sparkles className="h-2.5 w-2.5" /> Favorito
-                          </span>
+                      <div className="flex items-center gap-3">
+                        {p.image_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={p.image_url}
+                            alt={p.name}
+                            className="h-10 w-10 shrink-0 rounded-lg border border-[var(--border)] object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--muted)] text-[var(--muted-foreground)]">
+                            <Package className="h-4 w-4" />
+                          </div>
                         )}
-                        {p.is_splittable && (
-                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-medium text-emerald-800">
-                            Mitad y mitad
-                          </span>
-                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium truncate">{p.name}</span>
+                            {p.is_featured && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                                <Sparkles className="h-2.5 w-2.5" /> Favorito
+                              </span>
+                            )}
+                            {p.is_splittable && (
+                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-medium text-emerald-800">
+                                Mitad y mitad
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[var(--muted-foreground)] font-mono">/{p.slug}</p>
+                        </div>
                       </div>
-                      <p className="text-xs text-[var(--muted-foreground)] font-mono">/{p.slug}</p>
                     </td>
                     <td className="px-4 py-3 text-xs">{p.category_name || "Sin categoría"}</td>
                     <td className="px-4 py-3 text-xs">
@@ -246,7 +345,7 @@ export default function CatalogAdminPage() {
                     <td className="px-4 py-3 text-right space-x-2">
                       <button
                         type="button"
-                        onClick={() => setEditingProduct(structuredClone(p))}
+                        onClick={() => openProductModal(structuredClone(p))}
                         className="text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer"
                       >
                         Editar
@@ -394,11 +493,80 @@ export default function CatalogAdminPage() {
               </h2>
               <button
                 type="button"
-                onClick={() => setEditingProduct(null)}
+                onClick={closeProductModal}
                 className="p-1 rounded-lg hover:bg-[var(--muted)] cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
+            </div>
+
+            {modalError && (
+              <div className="rounded-xl bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                {modalError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-medium mb-1.5">Imagen del producto</label>
+              <div className="flex items-center gap-4">
+                <div className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-[var(--border)] bg-[var(--muted)]/30 text-[var(--muted-foreground)]">
+                  {imagePreviewUrl || editingProduct.image_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={imagePreviewUrl ?? editingProduct.image_url ?? ""}
+                      alt={editingProduct.name || "Imagen del producto"}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <ImagePlus className="h-6 w-6" />
+                  )}
+                  {uploadingImage && (
+                    <div className="absolute inset-0 flex items-center justify-center bg-black/40 text-white">
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--muted)]/50 cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      {uploadingImage
+                        ? "Subiendo..."
+                        : editingProduct.image_url || imagePreviewUrl
+                          ? "Cambiar imagen"
+                          : "Subir imagen"}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        disabled={uploadingImage}
+                        onChange={handleProductImageSelect}
+                        className="sr-only"
+                      />
+                    </label>
+                    {(editingProduct.image_key || editingProduct.image_url || imagePreviewUrl) && (
+                      <button
+                        type="button"
+                        disabled={uploadingImage}
+                        onClick={() => {
+                          setImagePreviewUrl(null);
+                          setEditingProduct({
+                            ...editingProduct,
+                            image_key: null,
+                            image_url: null,
+                          });
+                        }}
+                        className="rounded-xl px-2.5 py-1.5 text-xs text-red-600 hover:bg-red-50 disabled:opacity-50 cursor-pointer"
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[var(--muted-foreground)]">
+                    JPG, PNG, WebP o GIF · Máx. 5 MB
+                  </p>
+                </div>
+              </div>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -546,14 +714,13 @@ export default function CatalogAdminPage() {
                     }}
                     className="col-span-4 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs"
                   />
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     placeholder="Precio"
                     value={v.price}
-                    onChange={(e) => {
+                    onChange={(price) => {
                       const next = [...editingProduct.variants];
-                      next[idx] = { ...next[idx], price: Number(e.target.value) || 0 };
+                      next[idx] = { ...next[idx], price };
                       setEditingProduct({ ...editingProduct, variants: next });
                     }}
                     className="col-span-3 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs"
@@ -570,14 +737,13 @@ export default function CatalogAdminPage() {
                     />
                     Stock
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     disabled={!v.track_inventory}
                     value={v.quantity}
-                    onChange={(e) => {
+                    onChange={(quantity) => {
                       const next = [...editingProduct.variants];
-                      next[idx] = { ...next[idx], quantity: Number(e.target.value) || 0 };
+                      next[idx] = { ...next[idx], quantity };
                       setEditingProduct({ ...editingProduct, variants: next });
                     }}
                     className="col-span-2 rounded-lg border border-[var(--border)] px-2 py-1.5 text-xs disabled:opacity-40"
@@ -603,21 +769,35 @@ export default function CatalogAdminPage() {
             <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border)]">
               <button
                 type="button"
-                onClick={() => setEditingProduct(null)}
+                onClick={closeProductModal}
                 className="rounded-xl border border-[var(--border)] px-4 py-2 text-sm cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                disabled={savingProduct}
+                disabled={savingProduct || uploadingImage}
                 className="rounded-xl bg-[var(--primary)] px-5 py-2 text-sm font-medium text-white disabled:opacity-50 cursor-pointer"
               >
-                {savingProduct ? "Guardando..." : "Guardar producto"}
+                {savingProduct ? "Guardando..." : uploadingImage ? "Subiendo imagen..." : "Guardar producto"}
               </button>
             </div>
           </form>
         </div>
+      )}
+
+      {showImportExportModal && (
+        <CatalogImportExportModal
+          orgId={params.orgId}
+          initialEntity={view}
+          categories={categories}
+          products={products}
+          zones={zones}
+          onClose={() => setShowImportExportModal(false)}
+          onCategoriesChange={setCategories}
+          onProductsChange={setProducts}
+          onZonesChange={setZones}
+        />
       )}
     </div>
   );

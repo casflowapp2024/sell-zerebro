@@ -32,6 +32,13 @@ func TestStorefrontConfigValidationAndHours(t *testing.T) {
 		t.Fatalf("expected default storefront config to be valid, got %v", err)
 	}
 
+	cfg.Typography.DisplayFont = "  Playfair Display  "
+	cfg.Typography.BodyFont = "   "
+	cfg.Normalize()
+	if cfg.Typography.DisplayFont != "Playfair Display" || cfg.Typography.BodyFont != enums.DefaultBodyFont {
+		t.Fatalf("unexpected normalized typography: %+v", cfg.Typography)
+	}
+
 	cfg.Colors.Primary = "not-a-color"
 	if err := cfg.Validate(); err != ErrInvalidHexColor {
 		t.Fatalf("expected ErrInvalidHexColor, got %v", err)

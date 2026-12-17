@@ -14,12 +14,24 @@ const (
 	DefaultLowStockThreshold = 5
 	MaxPromoPercentage       = 100.0
 	PresignedURLExpiryHours  = 6
+	MaxProductImageBytes     = 5 * 1024 * 1024
+	ProductImageTokenBytes   = 16
+	ProductImageKeyPrefix    = "orgs"
+	ProductImageSubdir       = "products"
+	FormFieldProductImage    = "file"
 
 	StockReasonManualAdjustment = "manual_adjustment"
 	StockReasonInitial          = "initial"
 	StockReasonOrderPlaced      = "order_placed"
 	StockReasonOrderCancelled   = "order_cancelled"
 )
+
+var AllowedProductImageTypes = map[string]string{
+	"image/jpeg": ".jpg",
+	"image/png":  ".png",
+	"image/webp": ".webp",
+	"image/gif":  ".gif",
+}
 
 var ValidProductTypes = map[string]struct{}{
 	ProductTypePhysical: {},

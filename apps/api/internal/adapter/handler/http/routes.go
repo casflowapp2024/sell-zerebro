@@ -56,6 +56,7 @@ func RegisterRoutes(r *gin.Engine, h *Handlers) {
 			// Catalog: Products (with variants, stock, promotions, digital & modifiers)
 			orgScoped.GET("/products", h.Catalog.ListProducts)
 			orgScoped.POST("/products", h.Middlewares.RequireOrgAdmin(), h.Catalog.CreateProduct)
+			orgScoped.POST("/products/image", h.Middlewares.RequireOrgAdmin(), h.Catalog.UploadProductImage)
 			orgScoped.GET("/products/:product_id", h.Catalog.GetProduct)
 			orgScoped.PUT("/products/:product_id", h.Middlewares.RequireOrgAdmin(), h.Catalog.UpdateProduct)
 			orgScoped.DELETE("/products/:product_id", h.Middlewares.RequireOrgAdmin(), h.Catalog.DeleteProduct)

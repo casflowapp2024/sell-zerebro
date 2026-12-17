@@ -16,13 +16,14 @@ export async function apiRequest<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
   const res = await fetch(`/api${path}`, {
     credentials: "include",
+    ...options,
     headers: {
-      "Content-Type": "application/json",
+      ...(isFormData ? {} : { "Content-Type": "application/json" }),
       ...(options.headers ?? {}),
     },
-    ...options,
   });
 
   const payload = (await res.json().catch(() => ({}))) as ApiEnvelope<T>;

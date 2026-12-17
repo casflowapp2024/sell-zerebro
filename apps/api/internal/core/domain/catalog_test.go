@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,5 +72,32 @@ func TestDeliveryZoneFuzzyMatchingAndFreeShipping(t *testing.T) {
 	}
 	if cost := matched.ShippingCostFor(90000); cost != 0 {
 		t.Fatalf("expected free shipping above 80000, got %v", cost)
+	}
+}
+
+func TestPrepareProductImageUpload(t *testing.T) {
+	if _, _, err := PrepareProductImageUpload(1, nil); !errors.Is(err, ErrImageRequired) {
+		t.Fatalf("expected ErrImageRequired, got %v", err)
+	}
+
+	if _, _, err := PrepareProductImageUpload(1, []byte("not an image")); !errors.Is(err, ErrInvalidImageType) {
+		t.Fatalf("expected ErrInvalidImageType, got %v", err)
+	}
+
+	oversized := make([]byte, enums.MaxProductImageBytes+1)
+	if _, _, err := PrepareProductImageUpload(1, oversized); !errors.Is(err, ErrImageTooLarge) {
+		t.Fatalf("expected ErrImageTooLarge, got %v", err)
+	}
+
+	pngHeader := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13}
+	key, contentType, err := PrepareProductImageUpload(42, pngHeader)
+	if err != nil {
+		t.Fatalf("expected valid PNG upload, got %v", err)
+	}
+	if contentType != "image/png" {
+		t.Fatalf("expected image/png, got %q", contentType)
+	}
+	if !strings.HasPrefix(key, "orgs/42/products/") || !strings.HasSuffix(key, ".png") {
+		t.Fatalf("unexpected key format: %q", key)
 	}
 }

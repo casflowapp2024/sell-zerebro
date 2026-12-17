@@ -2,9 +2,15 @@
 
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import { Check, Plus, Save, ShoppingBag, Trash2 } from "lucide-react";
+import { Check, Plus, Save, ShoppingBag, Trash2, Type } from "lucide-react";
 import { orgApi } from "@/lib/api/zerebro";
 import { ApiError } from "@/lib/api/client";
+import {
+  BODY_FONTS,
+  DISPLAY_FONTS,
+  FONT_PAIRINGS,
+  resolveStorefrontFonts,
+} from "@/lib/fonts/storefrontFonts";
 import { useOrgStore } from "@/store/orgStore";
 import type { StorefrontConfig, TransferAccount } from "@/types/zerebro";
 
@@ -26,6 +32,8 @@ export default function StorefrontDesignerPage() {
       </div>
     );
   }
+
+  const { displayFontFamily, bodyFontFamily } = resolveStorefrontFonts(draft.typography);
 
   async function handleSave() {
     if (!draft) return;
@@ -124,6 +132,144 @@ export default function StorefrontDesignerPage() {
                   </div>
                 </label>
               ))}
+            </div>
+          </section>
+
+          {/* Typography */}
+          <section className="rounded-2xl border border-[var(--border)] bg-white p-6 space-y-5">
+            <div className="flex items-center gap-2">
+              <Type className="h-4 w-4 text-[var(--primary)]" />
+              <div>
+                <h2 className="text-base font-semibold">Tipografía y Estilo</h2>
+                <p className="text-xs text-[var(--muted-foreground)]">
+                  Elige una combinación recomendada o personaliza las fuentes de títulos y textos.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-[var(--muted-foreground)]">
+                Estilos recomendados
+              </p>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {FONT_PAIRINGS.map((pair) => {
+                  const active =
+                    draft.typography.display_font === pair.displayFont &&
+                    draft.typography.body_font === pair.bodyFont;
+                  const pairFonts = resolveStorefrontFonts({
+                    display_font: pair.displayFont,
+                    body_font: pair.bodyFont,
+                  });
+                  return (
+                    <button
+                      key={pair.id}
+                      type="button"
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          typography: {
+                            display_font: pair.displayFont,
+                            body_font: pair.bodyFont,
+                          },
+                        })
+                      }
+                      className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                        active
+                          ? "border-[var(--primary)] bg-emerald-50/70"
+                          : "border-[var(--border)] hover:bg-[var(--muted)]/40"
+                      }`}
+                    >
+                      <p
+                        className="text-sm font-bold leading-tight"
+                        style={{ fontFamily: pairFonts.displayFontFamily }}
+                      >
+                        {pair.label}
+                      </p>
+                      <p
+                        className="mt-0.5 text-[11px] text-[var(--muted-foreground)]"
+                        style={{ fontFamily: pairFonts.bodyFontFamily }}
+                      >
+                        {pair.description}
+                      </p>
+                      <p className="mt-1.5 text-[10px] font-mono text-[var(--muted-foreground)]">
+                        {pair.displayFont} + {pair.bodyFont}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-[var(--muted-foreground)]">
+                  Fuente de títulos (Marca y encabezados)
+                </label>
+                <div className="grid gap-1.5 max-h-56 overflow-y-auto pr-1">
+                  {DISPLAY_FONTS.map((font) => {
+                    const selected = draft.typography.display_font === font.name;
+                    return (
+                      <button
+                        key={font.name}
+                        type="button"
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            typography: { ...draft.typography, display_font: font.name },
+                          })
+                        }
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                          selected
+                            ? "border-[var(--primary)] bg-emerald-50/70"
+                            : "border-[var(--border)] hover:bg-[var(--muted)]/40"
+                        }`}
+                      >
+                        <span className="text-sm font-bold" style={{ fontFamily: font.cssFamily }}>
+                          {font.label}
+                        </span>
+                        <span className="text-[11px] text-[var(--muted-foreground)]">
+                          {font.vibe}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-[var(--muted-foreground)]">
+                  Fuente de textos (Descripciones y precios)
+                </label>
+                <div className="grid gap-1.5 max-h-56 overflow-y-auto pr-1">
+                  {BODY_FONTS.map((font) => {
+                    const selected = draft.typography.body_font === font.name;
+                    return (
+                      <button
+                        key={font.name}
+                        type="button"
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            typography: { ...draft.typography, body_font: font.name },
+                          })
+                        }
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                          selected
+                            ? "border-[var(--primary)] bg-emerald-50/70"
+                            : "border-[var(--border)] hover:bg-[var(--muted)]/40"
+                        }`}
+                      >
+                        <span className="text-sm font-medium" style={{ fontFamily: font.cssFamily }}>
+                          {font.label}
+                        </span>
+                        <span className="text-[11px] text-[var(--muted-foreground)]">
+                          {font.vibe}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </section>
 
@@ -431,6 +577,7 @@ export default function StorefrontDesignerPage() {
             style={{
               backgroundColor: draft.colors.bg,
               color: draft.colors.ink,
+              fontFamily: bodyFontFamily,
             }}
           >
             {/* Header */}
@@ -440,7 +587,7 @@ export default function StorefrontDesignerPage() {
             >
               <span
                 className="text-sm font-bold tracking-wide uppercase"
-                style={{ color: draft.colors.accent }}
+                style={{ color: draft.colors.accent, fontFamily: displayFontFamily }}
               >
                 {currentOrg.name}
               </span>
@@ -465,7 +612,7 @@ export default function StorefrontDesignerPage() {
               </p>
               <h3
                 className="mt-1.5 text-2xl font-bold leading-tight"
-                style={{ color: draft.colors.accent }}
+                style={{ color: draft.colors.accent, fontFamily: displayFontFamily }}
               >
                 {draft.hero.headline}
               </h3>
@@ -515,7 +662,9 @@ export default function StorefrontDesignerPage() {
                   style={{ backgroundColor: draft.colors.surface }}
                 >
                   <div>
-                    <p className="text-sm font-semibold">{item.title}</p>
+                    <p className="text-sm font-semibold" style={{ fontFamily: displayFontFamily }}>
+                      {item.title}
+                    </p>
                     <p className="text-xs opacity-70">{item.desc}</p>
                     <p className="mt-1 text-sm font-bold" style={{ color: draft.colors.accent }}>
                       {item.price}

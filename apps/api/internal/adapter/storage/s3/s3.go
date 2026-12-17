@@ -1,6 +1,8 @@
 package s3
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -50,6 +52,22 @@ func New(cfg *config.Storage) *Client {
 
 func (c *Client) Enabled() bool {
 	return c != nil && c.svc != nil
+}
+
+func (c *Client) PutObject(ctx context.Context, key, contentType string, data []byte) error {
+	if !c.Enabled() {
+		return domain.ErrStorageNotConfigured
+	}
+	_, err := c.svc.PutObjectWithContext(ctx, &s3.PutObjectInput{
+		Bucket:      aws.String(c.bucket),
+		Key:         aws.String(key),
+		Body:        bytes.NewReader(data),
+		ContentType: aws.String(contentType),
+	})
+	if err != nil {
+		return fmt.Errorf("s3: put object failed: %w", err)
+	}
+	return nil
 }
 
 func (c *Client) GeneratePresignedPutURL(key, contentType string, expiry time.Duration) (string, error) {

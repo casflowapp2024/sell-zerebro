@@ -140,6 +140,23 @@ func (s *CatalogService) DeleteProduct(ctx context.Context, orgID, productID int
 	return s.catalogRepo.DeleteProduct(ctx, orgID, productID)
 }
 
+func (s *CatalogService) UploadProductImage(ctx context.Context, orgID int64, data []byte) (*domain.UploadedMedia, error) {
+	key, contentType, err := domain.PrepareProductImageUpload(orgID, data)
+	if err != nil {
+		return nil, err
+	}
+	if s.storage == nil {
+		return nil, domain.ErrStorageNotConfigured
+	}
+	if err := s.storage.PutObject(ctx, key, contentType, data); err != nil {
+		return nil, err
+	}
+	return &domain.UploadedMedia{
+		ImageKey: key,
+		ImageURL: s.storage.ResolvePublicURL(key, enums.PresignedURLExpiryHours*time.Hour),
+	}, nil
+}
+
 func (s *CatalogService) GetPublicCatalog(ctx context.Context, storeSlug string, search string) (domain.ProductCategories, domain.Products, error) {
 	org, err := s.orgRepo.GetBySlug(ctx, domain.NormalizeSlug(storeSlug))
 	if err != nil {

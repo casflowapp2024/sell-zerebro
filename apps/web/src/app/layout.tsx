@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { STOREFRONT_FONT_VARIABLES } from "@/lib/fonts/storefrontFonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,7 +14,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es">
+    <html lang="es" className={STOREFRONT_FONT_VARIABLES}>
       <body>{children}</body>
     </html>
   );
