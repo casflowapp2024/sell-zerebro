@@ -193,6 +193,15 @@ func (c *StorefrontConfig) Normalize() {
 	c.Colors.Surface = strings.ToUpper(strings.TrimSpace(c.Colors.Surface))
 	c.Colors.Ink = strings.ToUpper(strings.TrimSpace(c.Colors.Ink))
 
+	c.Typography.DisplayFont = strings.TrimSpace(c.Typography.DisplayFont)
+	if c.Typography.DisplayFont == "" {
+		c.Typography.DisplayFont = enums.DefaultDisplayFont
+	}
+	c.Typography.BodyFont = strings.TrimSpace(c.Typography.BodyFont)
+	if c.Typography.BodyFont == "" {
+		c.Typography.BodyFont = enums.DefaultBodyFont
+	}
+
 	if c.Hero.DividerStyle == "" {
 		c.Hero.DividerStyle = enums.HeroDividerWave
 	}

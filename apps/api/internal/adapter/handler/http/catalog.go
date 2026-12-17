@@ -1,6 +1,7 @@
 package httphandler
 
 import (
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -80,6 +81,11 @@ type productDTO struct {
 	Variants         []variantDTO            `json:"variants" binding:"required,min=1"`
 	ModifierGroups   []modifierGroupDTO      `json:"modifier_groups"`
 	CreatedAt        *time.Time              `json:"created_at,omitempty"`
+}
+
+type uploadedMediaDTO struct {
+	ImageKey string `json:"image_key"`
+	ImageURL string `json:"image_url"`
 }
 
 // ======================== Category Handlers ========================
@@ -244,6 +250,42 @@ func (h *CatalogHandler) DeleteProduct(c *gin.Context) {
 		return
 	}
 	handleSuccess(c, http.StatusOK, gin.H{"deleted": true})
+}
+
+func (h *CatalogHandler) UploadProductImage(c *gin.Context) {
+	fileHeader, err := c.FormFile(enums.FormFieldProductImage)
+	if err != nil {
+		handleError(c, domain.ErrImageRequired)
+		return
+	}
+	if fileHeader.Size > enums.MaxProductImageBytes {
+		handleError(c, domain.ErrImageTooLarge)
+		return
+	}
+
+	file, err := fileHeader.Open()
+	if err != nil {
+		handleError(c, domain.ErrBadInput)
+		return
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, enums.MaxProductImageBytes+1))
+	if err != nil {
+		handleError(c, domain.ErrBadInput)
+		return
+	}
+
+	orgID := c.GetInt64(enums.ContextKeyOrgID)
+	uploaded, err := h.svc.UploadProductImage(c.Request.Context(), orgID, data)
+	if err != nil {
+		handleError(c, err)
+		return
+	}
+	handleSuccess(c, http.StatusCreated, uploadedMediaDTO{
+		ImageKey: uploaded.ImageKey,
+		ImageURL: uploaded.ImageURL,
+	})
 }
 
 // ======================== Public Storefront Catalog ========================

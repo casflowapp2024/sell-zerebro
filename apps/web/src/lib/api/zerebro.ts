@@ -78,6 +78,11 @@ export const catalogApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  updateCategory: (orgId: number | string, categoryId: number, body: ProductCategory) =>
+    apiRequest<ProductCategory>(`/orgs/${orgId}/categories/${categoryId}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
   deleteCategory: (orgId: number | string, categoryId: number) =>
     apiRequest<{ deleted: boolean }>(`/orgs/${orgId}/categories/${categoryId}`, {
       method: "DELETE",
@@ -101,6 +106,17 @@ export const catalogApi = {
     apiRequest<{ deleted: boolean }>(`/orgs/${orgId}/products/${productId}`, {
       method: "DELETE",
     }),
+  uploadProductImage: (orgId: number | string, file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return apiRequest<{ image_key: string; image_url: string }>(
+      `/orgs/${orgId}/products/image`,
+      {
+        method: "POST",
+        body: formData,
+      }
+    );
+  },
 };
 
 export const deliveryApi = {
@@ -109,6 +125,11 @@ export const deliveryApi = {
   createZone: (orgId: number | string, body: DeliveryZone) =>
     apiRequest<DeliveryZone>(`/orgs/${orgId}/delivery-zones`, {
       method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateZone: (orgId: number | string, zoneId: number, body: DeliveryZone) =>
+    apiRequest<DeliveryZone>(`/orgs/${orgId}/delivery-zones/${zoneId}`, {
+      method: "PUT",
       body: JSON.stringify(body),
     }),
   deleteZone: (orgId: number | string, zoneId: number) =>

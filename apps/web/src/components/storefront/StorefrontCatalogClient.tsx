@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Minus, Plus, Search, ShoppingBag, Sparkles, X } from "lucide-react";
+import { resolveStorefrontFonts } from "@/lib/fonts/storefrontFonts";
 import { useCartStore, type CartModifier } from "@/store/cartStore";
 import type { Product, ProductCategory, ProductVariant, PublicStorefront } from "@/types/zerebro";
 
@@ -25,6 +26,7 @@ function isOutOfStock(v?: ProductVariant): boolean {
 export default function StorefrontCatalogClient({ store, categories, products }: Props) {
   const { organization, config, is_open_now } = store;
   const slug = organization.slug;
+  const { displayFontFamily, bodyFontFamily } = resolveStorefrontFonts(config.typography);
 
   const allItems = useCartStore((s) => s.items);
   const addItem = useCartStore((s) => s.addItem);
@@ -123,6 +125,7 @@ export default function StorefrontCatalogClient({ store, categories, products }:
           "--store-ink": config.colors.ink,
           backgroundColor: "var(--store-bg)",
           color: "var(--store-ink)",
+          fontFamily: bodyFontFamily,
         } as React.CSSProperties
       }
     >
@@ -134,7 +137,7 @@ export default function StorefrontCatalogClient({ store, categories, products }:
         <div className="flex items-center gap-2.5">
           <span
             className="text-base font-bold uppercase tracking-wide"
-            style={{ color: "var(--store-accent)" }}
+            style={{ color: "var(--store-accent)", fontFamily: displayFontFamily }}
           >
             {organization.name}
           </span>
@@ -174,7 +177,7 @@ export default function StorefrontCatalogClient({ store, categories, products }:
         </p>
         <h1
           className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight"
-          style={{ color: "var(--store-accent)" }}
+          style={{ color: "var(--store-accent)", fontFamily: displayFontFamily }}
         >
           {config.hero.headline}
         </h1>
@@ -216,7 +219,9 @@ export default function StorefrontCatalogClient({ store, categories, products }:
           <section>
             <div className="flex items-center gap-1.5 mb-3">
               <Sparkles className="h-4 w-4" style={{ color: "var(--store-accent)" }} />
-              <h2 className="text-lg font-bold">Los favoritos de la casa</h2>
+              <h2 className="text-lg font-bold" style={{ fontFamily: displayFontFamily }}>
+                Los favoritos de la casa
+              </h2>
             </div>
             <div className="flex gap-3.5 overflow-x-auto pb-2">
               {featuredProducts.map((p) => {
@@ -229,8 +234,18 @@ export default function StorefrontCatalogClient({ store, categories, products }:
                     style={{ backgroundColor: "var(--store-surface)" }}
                   >
                     <div>
+                      {p.image_url && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={p.image_url}
+                          alt={p.name}
+                          className="mb-2.5 h-28 w-full rounded-xl object-cover"
+                        />
+                      )}
                       <div className="flex items-start justify-between gap-2">
-                        <h3 className="text-sm font-bold leading-snug">{p.name}</h3>
+                        <h3 className="text-sm font-bold leading-snug" style={{ fontFamily: displayFontFamily }}>
+                          {p.name}
+                        </h3>
                         {!soldOut && (
                           <button
                             type="button"
@@ -322,9 +337,19 @@ export default function StorefrontCatalogClient({ store, categories, products }:
                   key={p.id}
                   className="py-4 flex items-center justify-between gap-4"
                 >
+                  {p.image_url && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={p.image_url}
+                      alt={p.name}
+                      className="h-20 w-20 shrink-0 rounded-xl object-cover"
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-base font-bold">{p.name}</h3>
+                      <h3 className="text-base font-bold" style={{ fontFamily: displayFontFamily }}>
+                        {p.name}
+                      </h3>
                       {soldOut && (
                         <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
                           Agotado
@@ -397,7 +422,9 @@ export default function StorefrontCatalogClient({ store, categories, products }:
           <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-6 text-neutral-900 shadow-2xl space-y-5 max-h-[88vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-lg font-bold">{selectedProduct.name}</h3>
+                <h3 className="text-lg font-bold" style={{ fontFamily: displayFontFamily }}>
+                  {selectedProduct.name}
+                </h3>
                 {selectedProduct.description && (
                   <p className="text-xs text-neutral-500 mt-0.5">{selectedProduct.description}</p>
                 )}
@@ -410,6 +437,15 @@ export default function StorefrontCatalogClient({ store, categories, products }:
                 <X className="h-5 w-5" />
               </button>
             </div>
+
+            {selectedProduct.image_url && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={selectedProduct.image_url}
+                alt={selectedProduct.name}
+                className="h-44 w-full rounded-2xl object-cover"
+              />
+            )}
 
             {selectedProduct.variants.length > 1 && (
               <div className="space-y-2">

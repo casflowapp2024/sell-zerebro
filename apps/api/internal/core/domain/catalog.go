@@ -1,7 +1,11 @@
 package domain
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
 	"math"
+	"net/http"
 	"strings"
 	"time"
 	"unicode"
@@ -53,6 +57,11 @@ type Product struct {
 }
 
 type Products []Product
+
+type UploadedMedia struct {
+	ImageKey string
+	ImageURL string
+}
 
 type DigitalAsset struct {
 	DownloadURL          string `json:"download_url,omitempty"`
@@ -170,6 +179,15 @@ func (p *Product) Normalize() {
 			p.Description = nil
 		} else {
 			p.Description = &t
+		}
+	}
+
+	if p.ImageKey != nil {
+		k := strings.TrimSpace(*p.ImageKey)
+		if k == "" {
+			p.ImageKey = nil
+		} else {
+			p.ImageKey = &k
 		}
 	}
 
@@ -369,6 +387,29 @@ func (gs ModifierGroups) Validate() error {
 		}
 	}
 	return nil
+}
+
+func PrepareProductImageUpload(orgID int64, data []byte) (string, string, error) {
+	if len(data) == 0 {
+		return "", "", ErrImageRequired
+	}
+	if len(data) > enums.MaxProductImageBytes {
+		return "", "", ErrImageTooLarge
+	}
+
+	contentType := http.DetectContentType(data)
+	ext, ok := enums.AllowedProductImageTypes[contentType]
+	if !ok {
+		return "", "", ErrInvalidImageType
+	}
+
+	buf := make([]byte, enums.ProductImageTokenBytes)
+	if _, err := rand.Read(buf); err != nil {
+		return "", "", err
+	}
+
+	key := fmt.Sprintf("%s/%d/%s/%s%s", enums.ProductImageKeyPrefix, orgID, enums.ProductImageSubdir, hex.EncodeToString(buf), ext)
+	return key, contentType, nil
 }
 
 // ======================== Text / Slug helpers ========================
