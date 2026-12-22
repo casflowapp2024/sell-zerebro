@@ -9,6 +9,7 @@ import { BusinessHoursEditor } from "@/components/storefront/BusinessHoursEditor
 import { LayoutSectionsEditor } from "@/components/storefront/LayoutSectionsEditor";
 import { SECTION_REGISTRY, type SectionProps } from "@/components/storefront/sections/registry";
 import { SectionStack } from "@/components/storefront/sections/SectionStack";
+import { SocialIconsBar } from "@/components/storefront/SocialIconsBar";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import {
   BODY_FONTS,
@@ -866,6 +867,8 @@ export default function StorefrontDesignerPage() {
                 </span>
               </div>
             </div>
+
+            <SocialIconsBar socialLinks={draft.social_links} />
 
             {/* Sections, rendered from the same components (and order/size/visibility)
                 the live storefront uses, fed with sample data */}
