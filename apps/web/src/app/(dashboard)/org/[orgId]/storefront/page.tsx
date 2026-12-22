@@ -10,6 +10,7 @@ import { LayoutSectionsEditor } from "@/components/storefront/LayoutSectionsEdit
 import { SECTION_REGISTRY, type SectionProps } from "@/components/storefront/sections/registry";
 import { SectionStack } from "@/components/storefront/sections/SectionStack";
 import { SocialIconsBar } from "@/components/storefront/SocialIconsBar";
+import { EyeDropperButton } from "@/components/ui/EyeDropperButton";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import {
   BODY_FONTS,
@@ -247,6 +248,15 @@ export default function StorefrontDesignerPage() {
                       className="h-6 w-6 rounded cursor-pointer border-0 bg-transparent"
                     />
                     <span className="font-mono text-xs">{draft.colors[key]}</span>
+                    <EyeDropperButton
+                      className="ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] cursor-pointer"
+                      onPick={(hex) =>
+                        setDraft({
+                          ...draft,
+                          colors: { ...draft.colors, [key]: hex },
+                        })
+                      }
+                    />
                   </div>
                 </label>
               ))}
