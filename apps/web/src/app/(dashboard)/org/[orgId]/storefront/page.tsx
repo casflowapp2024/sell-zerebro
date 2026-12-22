@@ -827,7 +827,7 @@ export default function StorefrontDesignerPage() {
         </div>
 
         {/* Live Storefront Phone Preview */}
-        <div className="lg:sticky lg:top-6">
+        <div className="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
           <p className="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-3">
             Vista previa en tiempo real
           </p>
