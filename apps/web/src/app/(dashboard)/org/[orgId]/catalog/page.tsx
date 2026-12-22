@@ -20,20 +20,9 @@ import { NumericInput } from "@/components/ui/NumericInput";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { CatalogImportExportModal } from "@/components/catalog/CatalogImportExportModal";
 import { ModifierGroupsEditor, validateModifierGroups } from "@/components/catalog/ModifierGroupsEditor";
-import { WEEKDAY_LABELS_ES, WEEKDAY_ORDER } from "@/lib/storefront/hours";
 import type { DeliveryZone, Product, ProductCategory } from "@/types/zerebro";
 
 type ViewMode = "products" | "categories" | "zones";
-
-const MAX_PROMO_PERCENTAGE = 100;
-const MONTH_LABELS_ES = [
-  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
-];
-
-function formatCOPInline(v: number): string {
-  return `$ ${Math.round(v).toLocaleString("es-CO")}`;
-}
 
 function emptyProduct(): Product {
   return {
@@ -89,7 +78,6 @@ export default function CatalogAdminPage() {
   const [zoneName, setZoneName] = useState("");
   const [zoneCost, setZoneCost] = useState("6000");
   const [zoneAliases, setZoneAliases] = useState("");
-  const [zoneFreeShipping, setZoneFreeShipping] = useState("");
 
   // Zone inline edit
   const [editingZoneId, setEditingZoneId] = useState<number | null>(null);
@@ -98,7 +86,6 @@ export default function CatalogAdminPage() {
     cost: "",
     aliases: "",
     minOrderAmount: "",
-    freeShipping: "",
     estimatedMinutes: "",
   });
 
@@ -298,7 +285,7 @@ export default function CatalogAdminPage() {
         cost: Number(zoneCost) || 0,
         is_active: true,
         position: zones.length,
-        free_shipping_threshold: zoneFreeShipping.trim() ? Number(zoneFreeShipping) : null,
+        free_shipping_threshold: null,
         aliases: zoneAliases
           .split(",")
           .map((a) => a.trim())
@@ -308,7 +295,6 @@ export default function CatalogAdminPage() {
       setZoneName("");
       setZoneCost("6000");
       setZoneAliases("");
-      setZoneFreeShipping("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "No se pudo crear la zona.");
     }
@@ -321,7 +307,6 @@ export default function CatalogAdminPage() {
       cost: String(z.cost),
       aliases: z.aliases.join(", "),
       minOrderAmount: z.min_order_amount != null ? String(z.min_order_amount) : "",
-      freeShipping: z.free_shipping_threshold != null ? String(z.free_shipping_threshold) : "",
       estimatedMinutes: z.estimated_minutes != null ? String(z.estimated_minutes) : "",
     });
   }
@@ -343,7 +328,6 @@ export default function CatalogAdminPage() {
           .map((a) => a.trim())
           .filter(Boolean),
         min_order_amount: zoneDraft.minOrderAmount.trim() ? Number(zoneDraft.minOrderAmount) : null,
-        free_shipping_threshold: zoneDraft.freeShipping.trim() ? Number(zoneDraft.freeShipping) : null,
         estimated_minutes: zoneDraft.estimatedMinutes.trim() ? Number(zoneDraft.estimatedMinutes) : null,
       });
       setZones((prev) => prev.map((item) => (item.id === z.id ? updated : item)));
@@ -651,7 +635,7 @@ export default function CatalogAdminPage() {
         <div className="space-y-6">
           <form
             onSubmit={handleCreateZone}
-            className="grid gap-3 sm:grid-cols-5 rounded-2xl border border-[var(--border)] bg-white p-4"
+            className="grid gap-3 sm:grid-cols-4 rounded-2xl border border-[var(--border)] bg-white p-4"
           >
             <input
               required
@@ -667,14 +651,6 @@ export default function CatalogAdminPage() {
               placeholder="Costo domicilio"
               value={zoneCost}
               onChange={(e) => setZoneCost(e.target.value)}
-              className="rounded-xl border border-[var(--border)] px-3 py-2 text-sm"
-            />
-            <input
-              type="number"
-              min={0}
-              placeholder="Envío gratis desde (opcional)"
-              value={zoneFreeShipping}
-              onChange={(e) => setZoneFreeShipping(e.target.value)}
               className="rounded-xl border border-[var(--border)] px-3 py-2 text-sm"
             />
             <input
@@ -724,14 +700,6 @@ export default function CatalogAdminPage() {
                       placeholder="Monto mínimo de pedido"
                       value={zoneDraft.minOrderAmount}
                       onChange={(e) => setZoneDraft({ ...zoneDraft, minOrderAmount: e.target.value })}
-                      className="rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-sm"
-                    />
-                    <input
-                      type="number"
-                      min={0}
-                      placeholder="Envío gratis desde"
-                      value={zoneDraft.freeShipping}
-                      onChange={(e) => setZoneDraft({ ...zoneDraft, freeShipping: e.target.value })}
                       className="rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-sm"
                     />
                     <input
@@ -967,183 +935,11 @@ export default function CatalogAdminPage() {
               </div>
             )}
 
-            {/* Promotion */}
-            <div className="rounded-xl border border-[var(--border)] p-3 space-y-3">
-              <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={editingProduct.promotion.enabled}
-                  onChange={(e) =>
-                    setEditingProduct({
-                      ...editingProduct,
-                      promotion: { ...editingProduct.promotion, enabled: e.target.checked },
-                    })
-                  }
-                />
-                Activar promoción
-              </label>
-
-              {editingProduct.promotion.enabled && (
-                <div className="space-y-3 pl-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {(["percentage", "fixed"] as const).map((type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() =>
-                          setEditingProduct({
-                            ...editingProduct,
-                            promotion: { ...editingProduct.promotion, discount_type: type },
-                          })
-                        }
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold border cursor-pointer ${
-                          editingProduct.promotion.discount_type === type
-                            ? "border-[var(--primary)] bg-emerald-50 text-[var(--primary)]"
-                            : "border-[var(--border)]"
-                        }`}
-                      >
-                        {type === "percentage" ? "Porcentaje" : "Monto fijo"}
-                      </button>
-                    ))}
-                    <NumericInput
-                      min={0}
-                      max={
-                        editingProduct.promotion.discount_type === "percentage"
-                          ? MAX_PROMO_PERCENTAGE
-                          : undefined
-                      }
-                      value={editingProduct.promotion.discount_value ?? 0}
-                      onChange={(discount_value) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          promotion: { ...editingProduct.promotion, discount_value },
-                        })
-                      }
-                      className="w-24 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs"
-                    />
-                    <span className="text-[11px] opacity-60">
-                      {editingProduct.promotion.discount_type === "percentage" ? "%" : "pesos"}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-medium opacity-70">Vigencia:</span>
-                    {(["permanent", "scheduled"] as const).map((sched) => (
-                      <button
-                        key={sched}
-                        type="button"
-                        onClick={() =>
-                          setEditingProduct({
-                            ...editingProduct,
-                            promotion: { ...editingProduct.promotion, schedule_type: sched },
-                          })
-                        }
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold border cursor-pointer ${
-                          editingProduct.promotion.schedule_type === sched
-                            ? "border-[var(--primary)] bg-emerald-50 text-[var(--primary)]"
-                            : "border-[var(--border)]"
-                        }`}
-                      >
-                        {sched === "permanent" ? "Permanente" : "Programada"}
-                      </button>
-                    ))}
-                  </div>
-
-                  {editingProduct.promotion.schedule_type === "scheduled" && (
-                    <div className="space-y-2">
-                      <div>
-                        <p className="text-[11px] font-medium opacity-70 mb-1">
-                          Días de la semana (vacío = todos)
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {WEEKDAY_ORDER.map((wd) => {
-                            const days = editingProduct.promotion.days ?? [];
-                            const active = days.includes(wd);
-                            return (
-                              <button
-                                key={wd}
-                                type="button"
-                                onClick={() =>
-                                  setEditingProduct({
-                                    ...editingProduct,
-                                    promotion: {
-                                      ...editingProduct.promotion,
-                                      days: active ? days.filter((d) => d !== wd) : [...days, wd],
-                                    },
-                                  })
-                                }
-                                className={`rounded-full px-2.5 py-1 text-[11px] font-medium border cursor-pointer ${
-                                  active
-                                    ? "border-[var(--primary)] bg-emerald-50 text-[var(--primary)]"
-                                    : "border-[var(--border)]"
-                                }`}
-                              >
-                                {WEEKDAY_LABELS_ES[wd].slice(0, 3)}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                      <div>
-                        <p className="text-[11px] font-medium opacity-70 mb-1">
-                          Meses (vacío = todos)
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {MONTH_LABELS_ES.map((label, idx) => {
-                            const monthNum = idx + 1;
-                            const months = editingProduct.promotion.months ?? [];
-                            const active = months.includes(monthNum);
-                            return (
-                              <button
-                                key={monthNum}
-                                type="button"
-                                onClick={() =>
-                                  setEditingProduct({
-                                    ...editingProduct,
-                                    promotion: {
-                                      ...editingProduct.promotion,
-                                      months: active
-                                        ? months.filter((m) => m !== monthNum)
-                                        : [...months, monthNum],
-                                    },
-                                  })
-                                }
-                                className={`rounded-full px-2.5 py-1 text-[11px] font-medium border cursor-pointer ${
-                                  active
-                                    ? "border-[var(--primary)] bg-emerald-50 text-[var(--primary)]"
-                                    : "border-[var(--border)]"
-                                }`}
-                              >
-                                {label.slice(0, 3)}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {editingProduct.variants[0] && editingProduct.promotion.discount_value ? (
-                    <p className="rounded-lg bg-emerald-50 px-3 py-2 text-[11px] font-medium text-emerald-800">
-                      Antes {formatCOPInline(editingProduct.variants[0].price)} · Ahora{" "}
-                      {formatCOPInline(
-                        editingProduct.promotion.discount_type === "percentage"
-                          ? Math.max(
-                              0,
-                              editingProduct.variants[0].price *
-                                (1 - (editingProduct.promotion.discount_value ?? 0) / 100)
-                            )
-                          : Math.max(
-                              0,
-                              editingProduct.variants[0].price -
-                                (editingProduct.promotion.discount_value ?? 0)
-                            )
-                      )}
-                    </p>
-                  ) : null}
-                </div>
-              )}
-            </div>
+            {editingProduct.promotion.enabled && (
+              <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                Este producto tiene un descuento activo. Edítalo en <strong>Promociones → Descuentos por producto</strong>.
+              </p>
+            )}
 
             {/* Variants */}
             <div className="space-y-2">

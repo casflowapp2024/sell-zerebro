@@ -1,6 +1,5 @@
 "use client";
 
-import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Plus, Tag, X } from "lucide-react";
 import { couponApi } from "@/lib/api/zerebro";
@@ -45,8 +44,7 @@ function fromDatetimeLocal(value: string): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-export default function CouponsAdminPage() {
-  const params = useParams<{ orgId: string }>();
+export function CouponsTab({ orgId }: { orgId: string }) {
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +56,7 @@ export default function CouponsAdminPage() {
   useEffect(() => {
     let active = true;
     couponApi
-      .list(params.orgId)
+      .list(orgId)
       .then((list) => {
         if (active) {
           setCoupons(list);
@@ -73,7 +71,7 @@ export default function CouponsAdminPage() {
     return () => {
       active = false;
     };
-  }, [params.orgId]);
+  }, [orgId]);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -82,10 +80,10 @@ export default function CouponsAdminPage() {
     setModalError(null);
     try {
       if (editing.id) {
-        const updated = await couponApi.update(params.orgId, editing.id, editing);
+        const updated = await couponApi.update(orgId, editing.id, editing);
         setCoupons((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       } else {
-        const created = await couponApi.create(params.orgId, editing);
+        const created = await couponApi.create(orgId, editing);
         setCoupons((prev) => [created, ...prev]);
       }
       setEditing(null);
@@ -98,19 +96,16 @@ export default function CouponsAdminPage() {
 
   async function handleDelete(coupon: Coupon) {
     if (!coupon.id) return;
-    await couponApi.delete(params.orgId, coupon.id);
+    await couponApi.delete(orgId, coupon.id);
     setCoupons((prev) => prev.filter((c) => c.id !== coupon.id));
   }
 
   return (
-    <div className="max-w-5xl mx-auto">
+    <div>
       <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Cupones</h1>
-          <p className="text-sm text-[var(--muted-foreground)]">
-            Códigos de descuento que tus clientes pueden usar en la tienda o por WhatsApp.
-          </p>
-        </div>
+        <p className="text-sm text-[var(--muted-foreground)]">
+          Códigos de descuento que tus clientes pueden usar en la tienda o por WhatsApp.
+        </p>
         <button
           type="button"
           onClick={() => setEditing(emptyCoupon())}

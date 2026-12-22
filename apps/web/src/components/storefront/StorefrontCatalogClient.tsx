@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Minus, Plus, ShoppingBag, X } from "lucide-react";
 import { CartSheet } from "@/components/storefront/CartSheet";
+import { SocialIconsBar } from "@/components/storefront/SocialIconsBar";
 import { SectionStack } from "@/components/storefront/sections/SectionStack";
 import { SECTION_REGISTRY, type SectionProps } from "@/components/storefront/sections/registry";
 import { resolveStorefrontFonts } from "@/lib/fonts/storefrontFonts";
@@ -240,6 +241,8 @@ export default function StorefrontCatalogClient({ store, categories, products, z
           )}
         </button>
       </header>
+
+      <SocialIconsBar socialLinks={config.social_links} />
 
       {/* Closed Store Notice */}
       {!is_open_now && (
