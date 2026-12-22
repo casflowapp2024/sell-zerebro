@@ -85,8 +85,7 @@ export function CheckoutForm({ slug, store, zones, variant, onSuccess }: Props) 
     couponCode: appliedCouponCode,
   });
 
-  function handleApplyCoupon(e: React.FormEvent) {
-    e.preventDefault();
+  function handleApplyCoupon() {
     const code = couponCodeInput.trim();
     if (code) setAppliedCouponCode(code);
   }
@@ -590,21 +589,33 @@ export function CheckoutForm({ slug, store, zones, variant, onSuccess }: Props) 
             </button>
           </div>
         ) : (
-          <form onSubmit={handleApplyCoupon} className="flex gap-2">
+          // A nested <form> here (this already sits inside the page's main
+          // checkout <form>) is invalid HTML: the submit event bubbles up and
+          // also fires the outer form's onSubmit, placing the order early with
+          // whatever fields happen to be filled in and wiping the rest. Plain
+          // elements plus an explicit button type="button" avoid that entirely.
+          <div className="flex gap-2">
             <input
               placeholder="Ej: BIENVENIDA20"
               value={couponCodeInput}
               onChange={(e) => setCouponCodeInput(e.target.value.toUpperCase())}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleApplyCoupon();
+                }
+              }}
               className="flex-1 rounded-xl border border-black/15 px-3.5 py-2.5 text-sm font-mono uppercase"
             />
             <button
-              type="submit"
+              type="button"
+              onClick={handleApplyCoupon}
               className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white cursor-pointer"
               style={{ backgroundColor: "var(--store-accent)" }}
             >
               Aplicar
             </button>
-          </form>
+          </div>
         )}
         {quoteError && (
           <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{quoteError}</p>
