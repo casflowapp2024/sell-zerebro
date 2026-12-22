@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"zerebro/internal/core/domain"
 	"zerebro/internal/core/port"
@@ -14,6 +15,7 @@ type OrganizationService struct {
 	orgRepo        port.OrganizationRepository
 	authRepo       port.AuthRepository
 	storefrontRepo port.StorefrontRepository
+	storage        port.ObjectStorage
 	txManager      port.TransactionManager
 }
 
@@ -21,12 +23,14 @@ func NewOrganizationService(
 	orgRepo port.OrganizationRepository,
 	authRepo port.AuthRepository,
 	storefrontRepo port.StorefrontRepository,
+	storage port.ObjectStorage,
 	txManager port.TransactionManager,
 ) *OrganizationService {
 	return &OrganizationService{
 		orgRepo:        orgRepo,
 		authRepo:       authRepo,
 		storefrontRepo: storefrontRepo,
+		storage:        storage,
 		txManager:      txManager,
 	}
 }
@@ -93,11 +97,23 @@ func (s *OrganizationService) Create(ctx context.Context, userID int64, input do
 }
 
 func (s *OrganizationService) ListByUser(ctx context.Context, userID int64) (domain.Organizations, error) {
-	return s.orgRepo.ListByUserID(ctx, userID)
+	orgs, err := s.orgRepo.ListByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range orgs {
+		s.resolveLogoURL(&orgs[i])
+	}
+	return orgs, nil
 }
 
 func (s *OrganizationService) GetByID(ctx context.Context, orgID int64) (*domain.Organization, error) {
-	return s.orgRepo.GetByID(ctx, orgID)
+	org, err := s.orgRepo.GetByID(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	s.resolveLogoURL(org)
+	return org, nil
 }
 
 func (s *OrganizationService) Update(ctx context.Context, orgID int64, patch domain.UpdateOrgPatch) (*domain.Organization, error) {
@@ -112,9 +128,41 @@ func (s *OrganizationService) Update(ctx context.Context, orgID int64, patch dom
 		return nil, err
 	}
 
-	return s.orgRepo.Update(ctx, existing)
+	updated, err := s.orgRepo.Update(ctx, existing)
+	if err != nil {
+		return nil, err
+	}
+	s.resolveLogoURL(updated)
+	return updated, nil
 }
 
 func (s *OrganizationService) ResolveMemberRole(ctx context.Context, orgID, userID int64) (string, error) {
 	return s.orgRepo.GetMemberRole(ctx, orgID, userID)
+}
+
+func (s *OrganizationService) UploadLogo(ctx context.Context, orgID int64, data []byte) (*domain.UploadedMedia, error) {
+	key, contentType, err := domain.PrepareImageUpload(orgID, data, enums.ImageKindLogo)
+	if err != nil {
+		return nil, err
+	}
+	if s.storage == nil {
+		return nil, domain.ErrStorageNotConfigured
+	}
+	if err := s.storage.PutObject(ctx, key, contentType, data); err != nil {
+		return nil, err
+	}
+	return &domain.UploadedMedia{
+		ImageKey: key,
+		ImageURL: s.storage.ResolvePublicURL(key, enums.PresignedURLExpiryHours*time.Hour),
+	}, nil
+}
+
+func (s *OrganizationService) resolveLogoURL(org *domain.Organization) {
+	if s.storage == nil || org.LogoKey == nil || *org.LogoKey == "" {
+		return
+	}
+	u := s.storage.ResolvePublicURL(*org.LogoKey, enums.PresignedURLExpiryHours*time.Hour)
+	if u != "" {
+		org.ResolvedLogoURL = &u
+	}
 }

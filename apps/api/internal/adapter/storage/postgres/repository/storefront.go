@@ -62,12 +62,16 @@ func (r *StorefrontRepository) upsertExec(
 	if err != nil {
 		return nil, err
 	}
+	layoutB, err := json.Marshal(cfg.Layout)
+	if err != nil {
+		return nil, err
+	}
 
 	q := `
 INSERT INTO storefront_configs (
 	org_id, theme_preset, colors, typography, hero, business_hours,
-	fulfillment_modes, payment_methods, social_links, is_published, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+	fulfillment_modes, payment_methods, social_links, layout, is_published, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
 ON CONFLICT (org_id) DO UPDATE SET
 	theme_preset = EXCLUDED.theme_preset,
 	colors = EXCLUDED.colors,
@@ -77,20 +81,21 @@ ON CONFLICT (org_id) DO UPDATE SET
 	fulfillment_modes = EXCLUDED.fulfillment_modes,
 	payment_methods = EXCLUDED.payment_methods,
 	social_links = EXCLUDED.social_links,
+	layout = EXCLUDED.layout,
 	is_published = EXCLUDED.is_published,
 	updated_at = NOW()
 RETURNING org_id, theme_preset, colors, typography, hero, business_hours,
-	fulfillment_modes, payment_methods, social_links, is_published, updated_at`
+	fulfillment_modes, payment_methods, social_links, layout, is_published, updated_at`
 
 	return scanStorefront(queryRow(ctx, q,
 		cfg.OrgID, cfg.ThemePreset, colorsB, typoB, heroB, hoursB,
-		fulfillB, payB, socialB, cfg.IsPublished,
+		fulfillB, payB, socialB, layoutB, cfg.IsPublished,
 	))
 }
 
 func (r *StorefrontRepository) GetByOrgID(ctx context.Context, orgID int64) (*domain.StorefrontConfig, error) {
 	query, args, err := r.db.QueryBuilder.
-		Select("org_id", "theme_preset", "colors", "typography", "hero", "business_hours", "fulfillment_modes", "payment_methods", "social_links", "is_published", "updated_at").
+		Select("org_id", "theme_preset", "colors", "typography", "hero", "business_hours", "fulfillment_modes", "payment_methods", "social_links", "layout", "is_published", "updated_at").
 		From("storefront_configs").
 		Where(sq.Eq{"org_id": orgID}).
 		ToSql()
@@ -212,11 +217,11 @@ func (r *StorefrontRepository) DeleteCustomDomain(ctx context.Context, orgID, do
 
 func scanStorefront(row pgx.Row) (*domain.StorefrontConfig, error) {
 	var cfg domain.StorefrontConfig
-	var colorsB, typoB, heroB, hoursB, fulfillB, payB, socialB []byte
+	var colorsB, typoB, heroB, hoursB, fulfillB, payB, socialB, layoutB []byte
 
 	if err := row.Scan(
 		&cfg.OrgID, &cfg.ThemePreset, &colorsB, &typoB, &heroB, &hoursB,
-		&fulfillB, &payB, &socialB, &cfg.IsPublished, &cfg.UpdatedAt,
+		&fulfillB, &payB, &socialB, &layoutB, &cfg.IsPublished, &cfg.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
@@ -228,6 +233,7 @@ func scanStorefront(row pgx.Row) (*domain.StorefrontConfig, error) {
 	_ = json.Unmarshal(fulfillB, &cfg.FulfillmentModes)
 	_ = json.Unmarshal(payB, &cfg.PaymentMethods)
 	_ = json.Unmarshal(socialB, &cfg.SocialLinks)
+	_ = json.Unmarshal(layoutB, &cfg.Layout)
 
 	return &cfg, nil
 }

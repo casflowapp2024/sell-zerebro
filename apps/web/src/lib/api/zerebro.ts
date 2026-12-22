@@ -1,6 +1,8 @@
 import { apiRequest } from "./client";
 import type {
   BusinessCategory,
+  CatalogSheetLink,
+  Coupon,
   DeliveryZone,
   Order,
   OrderStatus,
@@ -60,6 +62,31 @@ export const orgApi = {
       body: JSON.stringify(body),
     }),
 
+  update: (
+    orgId: number | string,
+    body: {
+      name?: string;
+      business_category?: BusinessCategory;
+      description?: string;
+      logo_key?: string;
+      currency?: string;
+      timezone?: string;
+    }
+  ) =>
+    apiRequest<Organization>(`/orgs/${orgId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  uploadLogo: (orgId: number | string, file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return apiRequest<{ image_key: string; image_url: string }>(
+      `/orgs/${orgId}/logo`,
+      { method: "POST", body: formData }
+    );
+  },
+
   getStorefront: (orgId: number | string) =>
     apiRequest<StorefrontConfig>(`/orgs/${orgId}/storefront`),
 
@@ -68,6 +95,15 @@ export const orgApi = {
       method: "PUT",
       body: JSON.stringify(config),
     }),
+
+  uploadBanner: (orgId: number | string, file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return apiRequest<{ image_key: string; image_url: string }>(
+      `/orgs/${orgId}/storefront/banner`,
+      { method: "POST", body: formData }
+    );
+  },
 };
 
 export const catalogApi = {
@@ -117,6 +153,23 @@ export const catalogApi = {
       }
     );
   },
+
+  previewSheet: (orgId: number | string, sheetUrl: string) =>
+    apiRequest<{ rows: string[][]; row_count: number }>(`/orgs/${orgId}/catalog/sheet-preview`, {
+      method: "POST",
+      body: JSON.stringify({ sheet_url: sheetUrl }),
+    }),
+  saveSheetLink: (orgId: number | string, entity: CatalogSheetLink["entity"], sheetUrl: string) =>
+    apiRequest<CatalogSheetLink>(`/orgs/${orgId}/catalog/sheet-link`, {
+      method: "PUT",
+      body: JSON.stringify({ entity, sheet_url: sheetUrl }),
+    }),
+  listSheetLinks: (orgId: number | string) =>
+    apiRequest<CatalogSheetLink[]>(`/orgs/${orgId}/catalog/sheet-links`),
+  deleteSheetLink: (orgId: number | string, entity: CatalogSheetLink["entity"]) =>
+    apiRequest<{ deleted: boolean }>(`/orgs/${orgId}/catalog/sheet-link/${entity}`, {
+      method: "DELETE",
+    }),
 };
 
 export const deliveryApi = {
@@ -134,6 +187,24 @@ export const deliveryApi = {
     }),
   deleteZone: (orgId: number | string, zoneId: number) =>
     apiRequest<{ deleted: boolean }>(`/orgs/${orgId}/delivery-zones/${zoneId}`, {
+      method: "DELETE",
+    }),
+};
+
+export const couponApi = {
+  list: (orgId: number | string) => apiRequest<Coupon[]>(`/orgs/${orgId}/coupons`),
+  create: (orgId: number | string, body: Coupon) =>
+    apiRequest<Coupon>(`/orgs/${orgId}/coupons`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  update: (orgId: number | string, couponId: number, body: Coupon) =>
+    apiRequest<Coupon>(`/orgs/${orgId}/coupons/${couponId}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  delete: (orgId: number | string, couponId: number) =>
+    apiRequest<{ deleted: boolean }>(`/orgs/${orgId}/coupons/${couponId}`, {
       method: "DELETE",
     }),
 };

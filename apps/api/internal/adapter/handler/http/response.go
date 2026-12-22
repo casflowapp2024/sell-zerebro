@@ -35,6 +35,6 @@ func handleError(c *gin.Context, err error) {
 
 	c.JSON(status, apiResponse{
 		Success: false,
-		Error:   err.Error(),
+		Error:   mappers.UserMessageForError(err),
 	})
 }

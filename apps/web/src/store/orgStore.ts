@@ -10,6 +10,7 @@ interface OrgState {
   fetchOrgs: () => Promise<Organization[]>;
   loadOrgContext: (orgId: number | string) => Promise<void>;
   setStorefront: (cfg: StorefrontConfig) => void;
+  setCurrentOrg: (org: Organization) => void;
 }
 
 export const useOrgStore = create<OrgState>((set) => ({
@@ -41,4 +42,5 @@ export const useOrgStore = create<OrgState>((set) => ({
     }
   },
   setStorefront: (storefront) => set({ storefront }),
+  setCurrentOrg: (currentOrg) => set({ currentOrg }),
 }));

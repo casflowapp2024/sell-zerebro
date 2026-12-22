@@ -24,7 +24,9 @@ type StorefrontRepository interface {
 type StorefrontService interface {
 	GetByOrgID(ctx context.Context, orgID int64) (*domain.StorefrontConfig, error)
 	Update(ctx context.Context, orgID int64, cfg domain.StorefrontConfig) (*domain.StorefrontConfig, error)
+	UploadBanner(ctx context.Context, orgID int64, data []byte) (*domain.UploadedMedia, error)
 	GetPublicBySlug(ctx context.Context, slug string) (*domain.PublicStorefront, error)
+	GetMaintenanceInfoBySlug(ctx context.Context, slug string) (*domain.MaintenanceInfo, error)
 	ResolveCustomDomain(ctx context.Context, host string) (string, error)
 
 	AddCustomDomain(ctx context.Context, orgID int64, rawDomain string) (*domain.CustomDomain, error)

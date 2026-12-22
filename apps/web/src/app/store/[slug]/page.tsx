@@ -1,5 +1,12 @@
 import StorefrontCatalogClient from "@/components/storefront/StorefrontCatalogClient";
-import type { Product, ProductCategory, PublicStorefront } from "@/types/zerebro";
+import { StorefrontMaintenancePage } from "@/components/storefront/StorefrontMaintenancePage";
+import type {
+  DeliveryZone,
+  Product,
+  ProductCategory,
+  PublicStorefront,
+  StorefrontMaintenanceInfo,
+} from "@/types/zerebro";
 
 type StorePageProps = {
   params: Promise<{ slug: string }>;
@@ -7,41 +14,70 @@ type StorePageProps = {
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
-async function fetchStoreData(slug: string): Promise<{
-  store: PublicStorefront | null;
-  categories: ProductCategory[];
-  products: Product[];
-}> {
-  try {
-    const [storeRes, catRes] = await Promise.all([
-      fetch(`${API_URL}/public/stores/${encodeURIComponent(slug)}`, { cache: "no-store" }),
-      fetch(`${API_URL}/public/stores/${encodeURIComponent(slug)}/catalog`, { cache: "no-store" }),
-    ]);
+type StoreData =
+  | { kind: "not_found" }
+  | { kind: "maintenance"; info: StorefrontMaintenanceInfo }
+  | {
+      kind: "published";
+      store: PublicStorefront;
+      categories: ProductCategory[];
+      products: Product[];
+      zones: DeliveryZone[];
+    };
 
-    if (!storeRes.ok) {
-      return { store: null, categories: [], products: [] };
+async function fetchStoreData(slug: string): Promise<StoreData> {
+  try {
+    const storeRes = await fetch(`${API_URL}/public/stores/${encodeURIComponent(slug)}`, {
+      cache: "no-store",
+    });
+    if (!storeRes.ok) return { kind: "not_found" };
+
+    const storeBody = (await storeRes.json()) as {
+      success: boolean;
+      data?: (PublicStorefront & { is_published: true }) | StorefrontMaintenanceInfo;
+    };
+    if (!storeBody.success || !storeBody.data) return { kind: "not_found" };
+
+    if (storeBody.data.is_published === false) {
+      return { kind: "maintenance", info: storeBody.data };
     }
-    const storeBody = (await storeRes.json()) as { success: boolean; data?: PublicStorefront };
+
+    // Only fetch catalog/zones once we know the store is actually published — an
+    // unpublished store's catalog endpoint now rejects these the same way.
+    const [catRes, zonesRes] = await Promise.all([
+      fetch(`${API_URL}/public/stores/${encodeURIComponent(slug)}/catalog`, { cache: "no-store" }),
+      fetch(`${API_URL}/public/stores/${encodeURIComponent(slug)}/delivery-zones`, {
+        cache: "no-store",
+      }),
+    ]);
     const catBody = (await catRes.json().catch(() => ({}))) as {
       success?: boolean;
       data?: { categories: ProductCategory[]; products: Product[] };
     };
+    // Zones power the cart sheet's delivery picker; a failure here shouldn't take
+    // down the whole storefront, so it degrades to an empty list instead of a 404.
+    const zonesBody = (await zonesRes.json().catch(() => ({}))) as {
+      success?: boolean;
+      data?: DeliveryZone[];
+    };
 
     return {
-      store: storeBody.success && storeBody.data ? storeBody.data : null,
+      kind: "published",
+      store: storeBody.data,
       categories: catBody.data?.categories ?? [],
       products: catBody.data?.products ?? [],
+      zones: zonesBody.data ?? [],
     };
   } catch {
-    return { store: null, categories: [], products: [] };
+    return { kind: "not_found" };
   }
 }
 
 export default async function StorefrontPage({ params }: StorePageProps) {
   const { slug } = await params;
-  const { store, categories, products } = await fetchStoreData(slug);
+  const data = await fetchStoreData(slug);
 
-  if (!store) {
+  if (data.kind === "not_found") {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center px-6 py-20 text-center">
         <p className="text-xs font-semibold uppercase tracking-widest opacity-60">Zerebro</p>
@@ -53,11 +89,16 @@ export default async function StorefrontPage({ params }: StorePageProps) {
     );
   }
 
+  if (data.kind === "maintenance") {
+    return <StorefrontMaintenancePage info={data.info} />;
+  }
+
   return (
     <StorefrontCatalogClient
-      store={store}
-      categories={categories}
-      products={products}
+      store={data.store}
+      categories={data.categories}
+      products={data.products}
+      zones={data.zones}
     />
   );
 }

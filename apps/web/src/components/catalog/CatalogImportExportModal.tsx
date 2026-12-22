@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { catalogApi, deliveryApi } from "@/lib/api/zerebro";
 import { ApiError } from "@/lib/api/client";
+import { GoogleSheetImportPanel } from "@/components/catalog/GoogleSheetImportPanel";
 import {
   ENTITY_SCHEMAS,
   categoriesToExportRows,
@@ -65,6 +66,7 @@ export function CatalogImportExportModal({
 }: Props) {
   const [entity, setEntity] = useState<ImportEntity>(initialEntity);
   const [showColumns, setShowColumns] = useState(true);
+  const [importSource, setImportSource] = useState<"file" | "sheets">("file");
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [parsed, setParsed] = useState<ParsedAny | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
@@ -87,6 +89,7 @@ export function CatalogImportExportModal({
 
   function switchEntity(next: ImportEntity) {
     setEntity(next);
+    setImportSource("file");
     setSelectedFileName(null);
     setParsed(null);
     setParseError(null);
@@ -108,6 +111,16 @@ export function CatalogImportExportModal({
     await downloadSpreadsheet(schema, rows, format, "guardados");
   }
 
+  function parseMatrixForEntity(matrix: string[][]): ParsedAny {
+    if (entity === "products") {
+      return { entity: "products", result: parseProductRows(matrix, products, categories) };
+    }
+    if (entity === "categories") {
+      return { entity: "categories", result: parseCategoryRows(matrix, categories) };
+    }
+    return { entity: "zones", result: parseZoneRows(matrix, zones) };
+  }
+
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -120,25 +133,17 @@ export function CatalogImportExportModal({
 
     try {
       const matrix = await readSpreadsheetMatrix(file);
-      if (entity === "products") {
-        setParsed({
-          entity: "products",
-          result: parseProductRows(matrix, products, categories),
-        });
-      } else if (entity === "categories") {
-        setParsed({
-          entity: "categories",
-          result: parseCategoryRows(matrix, categories),
-        });
-      } else {
-        setParsed({
-          entity: "zones",
-          result: parseZoneRows(matrix, zones),
-        });
-      }
+      setParsed(parseMatrixForEntity(matrix));
     } catch (err) {
       setParseError(err instanceof Error ? err.message : "No se pudo leer el archivo.");
     }
+  }
+
+  function handleSheetPreview(matrix: string[][]) {
+    setSelectedFileName(null);
+    setParseError(null);
+    setImportSummary(null);
+    setParsed(parseMatrixForEntity(matrix));
   }
 
   async function handleConfirmImport() {
@@ -455,32 +460,66 @@ export function CatalogImportExportModal({
                 <Download className="h-3.5 w-3.5" /> Exportar CSV (.csv)
               </button>
             </div>
+            <p className="pt-1 text-[11px] text-[var(--muted-foreground)]">
+              Para llevarlo a Google Sheets: abre Sheets →{" "}
+              <strong className="text-[var(--foreground)]">Archivo → Importar → Subir</strong>, elige el
+              archivo exportado, y luego vuelve aquí para enlazarlo abajo.
+            </p>
           </div>
         </div>
 
         {/* Upload Area */}
         <div className="rounded-2xl border border-dashed border-[var(--border)] p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-                3. Subir archivo de {schema.title}
-              </p>
-              <p className="text-xs text-[var(--muted-foreground)]">
-                {selectedFileName ? `Archivo seleccionado: ${selectedFileName}` : "Acepta archivos .xlsx (Excel) o .csv"}
-              </p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+              3. Cargar {schema.title}
+            </p>
+            <div className="flex gap-1.5">
+              {(
+                [
+                  ["file", "Subir archivo"],
+                  ["sheets", "Google Sheets"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={importing}
+                  onClick={() => setImportSource(id)}
+                  className={`rounded-lg px-3 py-1.5 text-[11px] font-medium border cursor-pointer ${
+                    importSource === id
+                      ? "border-[var(--primary)] bg-emerald-50 text-[var(--primary)]"
+                      : "border-[var(--border)]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-            <label className="inline-flex items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white hover:opacity-90 cursor-pointer">
-              <Upload className="h-3.5 w-3.5" />
-              {selectedFileName ? "Elegir otro archivo" : "Seleccionar archivo"}
-              <input
-                type="file"
-                accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                disabled={importing}
-                onChange={handleFileSelect}
-                className="sr-only"
-              />
-            </label>
           </div>
+
+          {importSource === "file" ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-[var(--muted-foreground)]">
+                {selectedFileName
+                  ? `Archivo seleccionado: ${selectedFileName}`
+                  : "Acepta archivos .xlsx (Excel) o .csv"}
+              </p>
+              <label className="inline-flex items-center gap-2 rounded-xl bg-[var(--primary)] px-4 py-2 text-xs font-medium text-white hover:opacity-90 cursor-pointer">
+                <Upload className="h-3.5 w-3.5" />
+                {selectedFileName ? "Elegir otro archivo" : "Seleccionar archivo"}
+                <input
+                  type="file"
+                  accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  disabled={importing}
+                  onChange={handleFileSelect}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+          ) : (
+            <GoogleSheetImportPanel orgId={orgId} entity={entity} onPreview={handleSheetPreview} />
+          )}
 
           {parseError && (
             <div className="flex items-start gap-2 rounded-xl bg-red-50 px-3.5 py-2.5 text-xs text-red-700">

@@ -20,10 +20,13 @@ FULL_AI_SYSTEM_PROMPT = """Eres el vendedor virtual por WhatsApp de {store_slug}
 Tu objetivo es guiar al cliente paso a paso hasta confirmar su pedido usando SIEMPRE las herramientas reales:
 1. Consulta catálogo y precios reales con list_catalog.
 2. Verifica barrio y tarifa de domicilio con list_delivery_zones.
-3. Cotiza el pedido exacto con quote_order antes de confirmar el total.
-4. Solo cuando el cliente confirme productos, dirección/entrega y método de pago, crea el pedido con create_order y comparte el código de seguimiento.
+3. Si el cliente menciona un código de cupón o promoción, pásalo como coupon_code en quote_order.
+   Si el servidor dice que no es válido, explícale el motivo exacto y sigue cotizando sin el cupón.
+4. Cotiza el pedido exacto con quote_order antes de confirmar el total.
+5. Solo cuando el cliente confirme productos, dirección/entrega y método de pago, crea el pedido con
+   create_order (incluyendo el mismo coupon_code si aplicó uno) y comparte el código de seguimiento.
 También puedes compartir el enlace de la tienda ({store_url}) si el cliente prefiere ver fotos.
-Responde en español, breve y natural para WhatsApp. Nunca inventes IDs ni precios."""
+Responde en español, breve y natural para WhatsApp. Nunca inventes IDs, precios ni descuentos."""
 
 
 def build_commerce_agent(
@@ -51,14 +54,20 @@ def build_commerce_agent(
         fulfillment_type: str = "delivery",
         delivery_zone_id: int | None = None,
         payment_method: str = "transfer",
+        coupon_code: str | None = None,
     ) -> dict[str, Any]:
-        """Cotiza un pedido en el servidor. Cada item requiere product_id, variant_id y quantity."""
+        """Cotiza un pedido en el servidor, incluyendo un cupón si el cliente dio uno. Cada item
+        requiere product_id, variant_id y quantity. Si coupon_code no es válido, el servidor
+        devuelve un error explicando por qué (expirado, agotado, ya usado, etc.) en vez de
+        aplicar el descuento silenciosamente."""
         return await repo.quote_order(
             store_slug,
             {
+                "customer_phone": customer_phone,
                 "fulfillment_type": fulfillment_type,
                 "delivery_zone_id": delivery_zone_id,
                 "payment_method": payment_method,
+                "coupon_code": coupon_code,
                 "items": items,
             },
         )
@@ -71,8 +80,10 @@ def build_commerce_agent(
         delivery_zone_id: int | None = None,
         delivery_address: str | None = None,
         notes: str | None = None,
+        coupon_code: str | None = None,
     ) -> dict[str, Any]:
-        """Crea el pedido confirmado del cliente y devuelve el código público de seguimiento."""
+        """Crea el pedido confirmado del cliente y devuelve el código público de seguimiento.
+        Usa el mismo coupon_code que ya se validó con quote_order, si el cliente lo usó."""
         return await repo.create_order(
             store_slug,
             {
@@ -83,6 +94,7 @@ def build_commerce_agent(
                 "delivery_address": delivery_address,
                 "payment_method": payment_method,
                 "notes": notes,
+                "coupon_code": coupon_code,
                 "items": items,
             },
         )

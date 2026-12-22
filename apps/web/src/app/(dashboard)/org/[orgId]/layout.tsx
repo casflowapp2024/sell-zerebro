@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { ExternalLink, Globe, LogOut, Palette, Package, ShoppingBag, MessageSquare } from "lucide-react";
+import { ExternalLink, Globe, LogOut, Palette, Package, ShoppingBag, MessageSquare, Tag } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useOrgStore } from "@/store/orgStore";
 
@@ -33,6 +33,7 @@ export default function OrgDashboardLayout({
   const navItems = [
     { href: `/org/${params.orgId}/storefront`, label: "Diseño y Reglas", icon: Palette, enabled: true },
     { href: `/org/${params.orgId}/catalog`, label: "Catálogo y Domicilios", icon: Package, enabled: true },
+    { href: `/org/${params.orgId}/coupons`, label: "Cupones", icon: Tag, enabled: true },
     { href: `/org/${params.orgId}/orders`, label: "Pedidos en vivo", icon: ShoppingBag, enabled: true },
     { href: `/org/${params.orgId}/whatsapp`, label: "WhatsApp y Reglas", icon: MessageSquare, enabled: true },
     { href: `/org/${params.orgId}/domains`, label: "Dominio propio", icon: Globe, enabled: true },

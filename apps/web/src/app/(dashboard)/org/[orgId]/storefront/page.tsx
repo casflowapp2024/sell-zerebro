@@ -1,10 +1,15 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useState } from "react";
-import { Check, Plus, Save, ShoppingBag, Trash2, Type } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Check, Clock, Plus, Save, ShoppingBag, Trash2, Type } from "lucide-react";
 import { orgApi } from "@/lib/api/zerebro";
 import { ApiError } from "@/lib/api/client";
+import { BusinessHoursEditor } from "@/components/storefront/BusinessHoursEditor";
+import { LayoutSectionsEditor } from "@/components/storefront/LayoutSectionsEditor";
+import { SECTION_REGISTRY, type SectionProps } from "@/components/storefront/sections/registry";
+import { SectionStack } from "@/components/storefront/sections/SectionStack";
+import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import {
   BODY_FONTS,
   DISPLAY_FONTS,
@@ -12,18 +17,87 @@ import {
   resolveStorefrontFonts,
 } from "@/lib/fonts/storefrontFonts";
 import { useOrgStore } from "@/store/orgStore";
-import type { StorefrontConfig, TransferAccount } from "@/types/zerebro";
+import type { Product, ProductCategory, StorefrontConfig, TransferAccount } from "@/types/zerebro";
+
+const PREVIEW_CATEGORIES: ProductCategory[] = [
+  { id: 1, name: "Destacados", position: 0, is_active: true },
+  { id: 2, name: "Especiales", position: 1, is_active: true },
+];
+
+const PREVIEW_PRODUCTS: Product[] = [
+  {
+    id: 1,
+    category_id: 1,
+    name: "Producto Estrella",
+    description: "Recién preparado con ingredientes frescos.",
+    product_type: "physical",
+    digital_asset: { auto_deliver_on_paid: false },
+    is_active: true,
+    is_featured: true,
+    is_splittable: false,
+    tags: [],
+    promotion: { enabled: false },
+    position: 0,
+    variants: [
+      {
+        label: "Estándar",
+        price: 14000,
+        is_active: true,
+        quantity: 0,
+        low_stock_threshold: 0,
+        track_inventory: false,
+      },
+    ],
+    modifier_groups: [],
+  },
+  {
+    id: 2,
+    category_id: 2,
+    name: "Combo Especial",
+    description: "Ideal para compartir a domicilio.",
+    product_type: "physical",
+    digital_asset: { auto_deliver_on_paid: false },
+    is_active: true,
+    is_featured: true,
+    is_splittable: false,
+    tags: [],
+    promotion: { enabled: false },
+    position: 1,
+    variants: [
+      {
+        label: "Estándar",
+        price: 28000,
+        is_active: true,
+        quantity: 0,
+        low_stock_threshold: 0,
+        track_inventory: false,
+      },
+    ],
+    modifier_groups: [],
+  },
+];
 
 export default function StorefrontDesignerPage() {
   const params = useParams<{ orgId: string }>();
-  const { currentOrg, storefront, setStorefront } = useOrgStore();
+  const { currentOrg, storefront, setStorefront, setCurrentOrg } = useOrgStore();
   const [editedDraft, setEditedDraft] = useState<StorefrontConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [previewSearch, setPreviewSearch] = useState("");
+  const [previewCategory, setPreviewCategory] = useState<number | "all">("all");
+  const [previewHoursOpen, setPreviewHoursOpen] = useState(false);
 
   const draft = editedDraft ?? storefront;
   const setDraft = setEditedDraft;
+
+  const previewFiltered = useMemo(
+    () =>
+      previewCategory === "all"
+        ? PREVIEW_PRODUCTS
+        : PREVIEW_PRODUCTS.filter((p) => p.category_id === previewCategory),
+    [previewCategory]
+  );
 
   if (!draft || !currentOrg) {
     return (
@@ -34,6 +108,36 @@ export default function StorefrontDesignerPage() {
   }
 
   const { displayFontFamily, bodyFontFamily } = resolveStorefrontFonts(draft.typography);
+
+  const previewSectionProps: Omit<SectionProps, "size" | "isFirstVisible"> = {
+    store: {
+      organization: currentOrg,
+      config: draft,
+      is_open_now: true,
+      next_opening_at: null,
+    },
+    categories: PREVIEW_CATEGORIES,
+    products: PREVIEW_PRODUCTS,
+    featuredProducts: PREVIEW_PRODUCTS,
+    filteredProducts: previewFiltered,
+    displayFontFamily,
+    search: previewSearch,
+    setSearch: setPreviewSearch,
+    activeCategory: previewCategory,
+    setActiveCategory: setPreviewCategory,
+    openStatusLabel: "Abierto",
+    hoursOpen: previewHoursOpen,
+    setHoursOpen: setPreviewHoursOpen,
+    todayWeekday: "monday",
+    onQuickAdd: () => {},
+    onOpenDetail: () => {},
+    isOutOfStock: () => false,
+    cheapestVariant: (p) => p.variants[0],
+    formatCOP: (v) => `$ ${Math.round(v).toLocaleString("es-CO")}`,
+  };
+  const previewVisibleSections = draft.layout.sections.filter(
+    (s) => s.visible && SECTION_REGISTRY[s.id]
+  );
 
   async function handleSave() {
     if (!draft) return;
@@ -104,6 +208,19 @@ export default function StorefrontDesignerPage() {
           {/* Brand & Colors */}
           <section className="rounded-2xl border border-[var(--border)] bg-white p-6 space-y-4">
             <h2 className="text-base font-semibold">Marca y Colores</h2>
+
+            <ImageUploadField
+              label="Logo del negocio"
+              helperText="JPG, PNG, WebP o GIF. Máximo 2 MB."
+              previewUrl={currentOrg.logo_url}
+              layout="square"
+              onUpload={(file) => orgApi.uploadLogo(params.orgId, file)}
+              onUploaded={async (result) => {
+                const updated = await orgApi.update(params.orgId, { logo_key: result.image_key });
+                setCurrentOrg(updated);
+              }}
+            />
+
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
               {(
                 [
@@ -273,10 +390,42 @@ export default function StorefrontDesignerPage() {
             </div>
           </section>
 
+          {/* Layout Sections */}
+          <section className="rounded-2xl border border-[var(--border)] bg-white p-6 space-y-4">
+            <div>
+              <h2 className="text-base font-semibold">Secciones de la página</h2>
+              <p className="text-xs text-[var(--muted-foreground)]">
+                Reordena, oculta y ajusta el tamaño de cada sección de tu tienda. El catálogo
+                siempre es visible.
+              </p>
+            </div>
+            <LayoutSectionsEditor
+              value={draft.layout}
+              onChange={(layout) => setDraft({ ...draft, layout })}
+            />
+          </section>
+
           {/* Hero Copy */}
           <section className="rounded-2xl border border-[var(--border)] bg-white p-6 space-y-4">
             <h2 className="text-base font-semibold">Portada (Hero)</h2>
             <div className="space-y-3">
+              <ImageUploadField
+                label="Imagen de portada"
+                helperText="JPG, PNG, WebP o GIF. Máximo 8 MB. Se recomienda formato panorámico."
+                previewUrl={draft.hero.banner_url}
+                layout="wide"
+                onUpload={(file) => orgApi.uploadBanner(params.orgId, file)}
+                onUploaded={(result) =>
+                  setDraft({
+                    ...draft,
+                    hero: {
+                      ...draft.hero,
+                      banner_key: result.image_key,
+                      banner_url: result.image_url,
+                    },
+                  })
+                }
+              />
               <div>
                 <label className="block text-xs font-medium text-[var(--muted-foreground)] mb-1">
                   Etiqueta superior (Kicker)
@@ -336,6 +485,24 @@ export default function StorefrontDesignerPage() {
                 ))}
               </div>
             </div>
+          </section>
+
+          {/* Business Hours */}
+          <section className="rounded-2xl border border-[var(--border)] bg-white p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-[var(--primary)]" />
+              <div>
+                <h2 className="text-base font-semibold">Horarios de atención</h2>
+                <p className="text-xs text-[var(--muted-foreground)]">
+                  Define cuándo tu tienda acepta pedidos inmediatos. Un negocio cerrado a esta
+                  hora sigue siendo visible para programar pedidos.
+                </p>
+              </div>
+            </div>
+            <BusinessHoursEditor
+              value={draft.business_hours}
+              onChange={(business_hours) => setDraft({ ...draft, business_hours })}
+            />
           </section>
 
           {/* Fulfillment & Payment Rules */}
@@ -565,6 +732,87 @@ export default function StorefrontDesignerPage() {
               </div>
             </div>
           </section>
+
+          {/* Social Links */}
+          <section className="rounded-2xl border border-[var(--border)] bg-white p-6 space-y-4">
+            <div>
+              <h2 className="text-base font-semibold">Redes sociales</h2>
+              <p className="text-xs text-[var(--muted-foreground)]">
+                Pega tu usuario (@tunegocio), tu número o el enlace completo: lo convertimos al formato
+                correcto al guardar.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(
+                [
+                  ["whatsapp", "WhatsApp", "Ej: 3001234567"],
+                  ["instagram", "Instagram", "Ej: @tunegocio"],
+                  ["facebook", "Facebook", "Ej: @tunegocio"],
+                  ["tiktok", "TikTok", "Ej: @tunegocio"],
+                ] as const
+              ).map(([key, label, placeholder]) => (
+                <label key={key} className="block text-xs font-medium space-y-1">
+                  <span className="text-[var(--muted-foreground)]">{label}</span>
+                  <input
+                    type="text"
+                    value={draft.social_links[key] ?? ""}
+                    placeholder={placeholder}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        social_links: { ...draft.social_links, [key]: e.target.value },
+                      })
+                    }
+                    className="w-full rounded-xl border border-[var(--border)] px-3.5 py-2 text-sm"
+                  />
+                </label>
+              ))}
+            </div>
+          </section>
+
+          {/* Publish Toggle */}
+          <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-6 space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h2 className="text-base font-semibold">Publicar tienda</h2>
+                <p className="text-xs text-[var(--muted-foreground)] mt-0.5">
+                  Con la tienda despublicada, los clientes ven una página de mantenimiento y{" "}
+                  <strong>tu tienda dejará de recibir pedidos, también por WhatsApp.</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.is_published}
+                onClick={() => {
+                  if (
+                    draft.is_published &&
+                    !window.confirm(
+                      "¿Despublicar tu tienda? Dejarás de recibir pedidos, también por WhatsApp."
+                    )
+                  ) {
+                    return;
+                  }
+                  setDraft({ ...draft, is_published: !draft.is_published });
+                }}
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition cursor-pointer ${
+                  draft.is_published ? "bg-[var(--primary)]" : "bg-neutral-300"
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                    draft.is_published ? "translate-x-6" : "translate-x-1"
+                  }`}
+                />
+              </button>
+            </div>
+            <p className="text-xs font-medium">
+              Estado actual:{" "}
+              <span className={draft.is_published ? "text-emerald-700" : "text-red-700"}>
+                {draft.is_published ? "Publicada" : "Despublicada"}
+              </span>
+            </p>
+          </section>
         </div>
 
         {/* Live Storefront Phone Preview */}
@@ -574,22 +822,39 @@ export default function StorefrontDesignerPage() {
           </p>
           <div
             className="mx-auto max-w-[360px] overflow-hidden rounded-[2rem] border-4 border-neutral-900 shadow-xl"
-            style={{
-              backgroundColor: draft.colors.bg,
-              color: draft.colors.ink,
-              fontFamily: bodyFontFamily,
-            }}
+            style={
+              {
+                "--store-primary": draft.colors.primary,
+                "--store-accent": draft.colors.accent,
+                "--store-bg": draft.colors.bg,
+                "--store-surface": draft.colors.surface,
+                "--store-ink": draft.colors.ink,
+                backgroundColor: draft.colors.bg,
+                color: draft.colors.ink,
+                fontFamily: bodyFontFamily,
+              } as React.CSSProperties
+            }
           >
             {/* Header */}
             <div
               className="flex items-center justify-between px-5 py-4"
               style={{ backgroundColor: draft.colors.primary }}
             >
-              <span
-                className="text-sm font-bold tracking-wide uppercase"
-                style={{ color: draft.colors.accent, fontFamily: displayFontFamily }}
-              >
-                {currentOrg.name}
+              <span className="flex items-center gap-2">
+                {currentOrg.logo_url && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={currentOrg.logo_url}
+                    alt={currentOrg.name}
+                    className="h-7 w-7 rounded-full object-cover"
+                  />
+                )}
+                <span
+                  className="text-sm font-bold tracking-wide uppercase"
+                  style={{ color: draft.colors.accent, fontFamily: displayFontFamily }}
+                >
+                  {currentOrg.name}
+                </span>
               </span>
               <div className="relative">
                 <ShoppingBag className="h-5 w-5" style={{ color: draft.colors.accent }} />
@@ -602,83 +867,9 @@ export default function StorefrontDesignerPage() {
               </div>
             </div>
 
-            {/* Hero */}
-            <div
-              className="px-5 pt-2 pb-8 text-center"
-              style={{ backgroundColor: draft.colors.primary }}
-            >
-              <p className="text-[10px] font-semibold tracking-widest uppercase opacity-80">
-                {draft.hero.kicker}
-              </p>
-              <h3
-                className="mt-1.5 text-2xl font-bold leading-tight"
-                style={{ color: draft.colors.accent, fontFamily: displayFontFamily }}
-              >
-                {draft.hero.headline}
-              </h3>
-              <p className="mt-1 text-xs opacity-85">{draft.hero.subheadline}</p>
-              <div className="mt-4 rounded-full bg-white px-4 py-2 text-left text-xs text-neutral-400 shadow-xs">
-                ¿Qué se te antoja hoy?
-              </div>
-            </div>
-
-            {draft.hero.divider_style === "wave" && (
-              <svg
-                viewBox="0 0 1440 80"
-                className="-mt-6 block w-full"
-                preserveAspectRatio="none"
-              >
-                <path
-                  d="M0,40 C360,90 1080,-10 1440,45 L1440,80 L0,80 Z"
-                  fill={draft.colors.bg}
-                />
-              </svg>
-            )}
-
-            {/* Sample Catalog Preview */}
-            <div className="p-5 space-y-4">
-              <div className="flex gap-2 overflow-hidden">
-                <span
-                  className="rounded-full px-3 py-1 text-xs font-medium text-white"
-                  style={{ backgroundColor: draft.colors.accent }}
-                >
-                  Destacados
-                </span>
-                <span className="rounded-full border border-neutral-200 px-3 py-1 text-xs">
-                  Especiales
-                </span>
-                <span className="rounded-full border border-neutral-200 px-3 py-1 text-xs">
-                  Bebidas
-                </span>
-              </div>
-
-              {[
-                { title: "Producto Estrella", price: "$ 14.000", desc: "Recién preparado con ingredientes frescos." },
-                { title: "Combo Especial", price: "$ 28.000", desc: "Ideal para compartir a domicilio." },
-              ].map((item) => (
-                <div
-                  key={item.title}
-                  className="flex items-center justify-between gap-3 rounded-2xl p-3"
-                  style={{ backgroundColor: draft.colors.surface }}
-                >
-                  <div>
-                    <p className="text-sm font-semibold" style={{ fontFamily: displayFontFamily }}>
-                      {item.title}
-                    </p>
-                    <p className="text-xs opacity-70">{item.desc}</p>
-                    <p className="mt-1 text-sm font-bold" style={{ color: draft.colors.accent }}>
-                      {item.price}
-                    </p>
-                  </div>
-                  <div
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white font-bold text-sm"
-                    style={{ backgroundColor: draft.colors.accent }}
-                  >
-                    +
-                  </div>
-                </div>
-              ))}
-            </div>
+            {/* Sections, rendered from the same components (and order/size/visibility)
+                the live storefront uses, fed with sample data */}
+            <SectionStack sections={previewVisibleSections} sectionProps={previewSectionProps} />
           </div>
         </div>
       </div>

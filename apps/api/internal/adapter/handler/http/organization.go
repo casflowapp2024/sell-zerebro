@@ -1,6 +1,7 @@
 package httphandler
 
 import (
+	"io"
 	"net/http"
 	"time"
 
@@ -47,6 +48,7 @@ type orgResponse struct {
 	BusinessCategory string    `json:"business_category"`
 	Description      *string   `json:"description,omitempty"`
 	LogoKey          *string   `json:"logo_key,omitempty"`
+	LogoURL          *string   `json:"logo_url,omitempty"`
 	Currency         string    `json:"currency"`
 	Timezone         string    `json:"timezone"`
 	IsActive         bool      `json:"is_active"`
@@ -63,6 +65,7 @@ func toOrgResponse(o *domain.Organization) orgResponse {
 		BusinessCategory: o.BusinessCategory,
 		Description:      o.Description,
 		LogoKey:          o.LogoKey,
+		LogoURL:          o.ResolvedLogoURL,
 		Currency:         o.Currency,
 		Timezone:         o.Timezone,
 		IsActive:         o.IsActive,
@@ -147,4 +150,40 @@ func (h *OrganizationHandler) Update(c *gin.Context) {
 	}
 
 	handleSuccess(c, http.StatusOK, toOrgResponse(org))
+}
+
+func (h *OrganizationHandler) UploadLogo(c *gin.Context) {
+	fileHeader, err := c.FormFile(enums.FormFieldImage)
+	if err != nil {
+		handleError(c, domain.ErrImageRequired)
+		return
+	}
+	if fileHeader.Size > enums.MaxLogoImageBytes {
+		handleError(c, domain.ErrLogoImageTooLarge)
+		return
+	}
+
+	file, err := fileHeader.Open()
+	if err != nil {
+		handleError(c, domain.ErrBadInput)
+		return
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, enums.MaxLogoImageBytes+1))
+	if err != nil {
+		handleError(c, domain.ErrBadInput)
+		return
+	}
+
+	orgID := c.GetInt64(enums.ContextKeyOrgID)
+	uploaded, err := h.svc.UploadLogo(c.Request.Context(), orgID, data)
+	if err != nil {
+		handleError(c, err)
+		return
+	}
+	handleSuccess(c, http.StatusCreated, uploadedMediaDTO{
+		ImageKey: uploaded.ImageKey,
+		ImageURL: uploaded.ImageURL,
+	})
 }

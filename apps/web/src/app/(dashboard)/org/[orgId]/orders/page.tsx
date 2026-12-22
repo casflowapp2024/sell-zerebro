@@ -2,8 +2,10 @@
 
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { Check, RefreshCw, X } from "lucide-react";
+import { Check, Clock, RefreshCw, Tag, X } from "lucide-react";
 import { ordersApi } from "@/lib/api/zerebro";
+import { formatScheduledDateTimeEs } from "@/lib/storefront/hours";
+import { useOrgStore } from "@/store/orgStore";
 import type { Order, OrderStatus } from "@/types/zerebro";
 
 const COLUMNS: { title: string; statuses: OrderStatus[]; nextStatus?: OrderStatus; nextLabel?: string }[] = [
@@ -19,8 +21,11 @@ function formatCOP(v: number) {
 
 export default function OrdersBoardPage() {
   const params = useParams<{ orgId: string }>();
+  const { currentOrg } = useOrgStore();
+  const timezone = currentOrg?.timezone || "America/Bogota";
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [viewingProofUrl, setViewingProofUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -150,6 +155,18 @@ export default function OrdersBoardPage() {
                             {o.delivery_address}
                           </p>
                         )}
+                        {o.scheduled_for && (
+                          <p className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                            <Clock className="h-3 w-3" />
+                            Programado: {formatScheduledDateTimeEs(o.scheduled_for, timezone)}
+                          </p>
+                        )}
+                        {o.coupon_code && (
+                          <p className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            <Tag className="h-3 w-3" />
+                            Cupón {o.coupon_code} (-{formatCOP(o.discount)})
+                          </p>
+                        )}
                       </div>
 
                       <ul className="border-t border-b border-[var(--border)] py-2 space-y-1 text-xs">
@@ -200,10 +217,26 @@ export default function OrdersBoardPage() {
                         )}
                       </div>
 
-                      {o.payment_proof_key && (
-                        <p className="rounded-lg bg-amber-50 px-2.5 py-1 text-[11px] font-mono text-amber-900 truncate">
-                          Ref: {o.payment_proof_key}
-                        </p>
+                      {o.payment_proof_url ? (
+                        <button
+                          type="button"
+                          onClick={() => setViewingProofUrl(o.payment_proof_url!)}
+                          className="flex items-center gap-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 cursor-pointer hover:bg-amber-100"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={o.payment_proof_url}
+                            alt="Comprobante de pago"
+                            className="h-8 w-8 rounded object-cover shrink-0"
+                          />
+                          Ver comprobante
+                        </button>
+                      ) : (
+                        o.payment_proof_key && (
+                          <p className="rounded-lg bg-amber-50 px-2.5 py-1 text-[11px] font-mono text-amber-900 truncate">
+                            Ref: {o.payment_proof_key}
+                          </p>
+                        )
                       )}
 
                       {col.nextStatus && (
@@ -230,6 +263,21 @@ export default function OrdersBoardPage() {
               </section>
             );
           })}
+        </div>
+      )}
+
+      {viewingProofUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 cursor-pointer"
+          onClick={() => setViewingProofUrl(null)}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={viewingProofUrl}
+            alt="Comprobante de pago"
+            className="max-h-[90vh] max-w-full rounded-xl object-contain cursor-default"
+            onClick={(e) => e.stopPropagation()}
+          />
         </div>
       )}
     </div>

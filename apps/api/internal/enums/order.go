@@ -30,6 +30,11 @@ const (
 
 	OrderCodePrefix = "ZRB-"
 	OrderCodeBytes  = 4
+
+	// MinScheduleLeadMinutes is the minimum notice a scheduled order must give the
+	// kitchen/dispatch before its requested time, so "programar para dentro de 2
+	// minutos" can't be used to route around the "store is closed" rule.
+	MinScheduleLeadMinutes = 30
 )
 
 var ValidFulfillmentTypes = map[string]struct{}{

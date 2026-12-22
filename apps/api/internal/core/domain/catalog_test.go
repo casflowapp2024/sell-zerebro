@@ -43,6 +43,79 @@ func TestProductSlugAndPromotionMath(t *testing.T) {
 	}
 }
 
+func TestProductPromotionLabel(t *testing.T) {
+	loc, _ := time.LoadLocation("America/Bogota")
+	monday := time.Date(2026, 12, 7, 10, 0, 0, 0, loc)
+	tuesday := time.Date(2026, 12, 8, 10, 0, 0, 0, loc)
+
+	cases := []struct {
+		name string
+		pr   ProductPromotion
+		when time.Time
+		want string
+	}{
+		{"disabled", ProductPromotion{Enabled: false, DiscountType: enums.PromoDiscountPercentage, DiscountValue: 20}, monday, ""},
+		{"percentage", ProductPromotion{Enabled: true, DiscountType: enums.PromoDiscountPercentage, DiscountValue: 20}, monday, "-20%"},
+		{"fixed", ProductPromotion{Enabled: true, DiscountType: enums.PromoDiscountFixed, DiscountValue: 3000}, monday, "-$3.000"},
+		{"fixed six figures", ProductPromotion{Enabled: true, DiscountType: enums.PromoDiscountFixed, DiscountValue: 1250000}, monday, "-$1.250.000"},
+		{
+			"scheduled but not today: no badge even though enabled",
+			ProductPromotion{
+				Enabled:       true,
+				DiscountType:  enums.PromoDiscountPercentage,
+				DiscountValue: 20,
+				ScheduleType:  enums.PromoScheduleScheduled,
+				Days:          []string{"monday"},
+			},
+			tuesday,
+			"",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.pr.Label(tc.when, "America/Bogota"); got != tc.want {
+				t.Fatalf("Label() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestProductWithActiveVariantsOnlyKeepsOnlyActiveVariants(t *testing.T) {
+	p := Product{
+		ID: 1,
+		Variants: ProductVariants{
+			{ID: 1, Label: "Personal", IsActive: true},
+			{ID: 2, Label: "Grande", IsActive: false},
+		},
+	}
+	got := p.WithActiveVariantsOnly()
+	if len(got.Variants) != 1 || got.Variants[0].ID != 1 {
+		t.Fatalf("expected only the active variant to remain, got %+v", got.Variants)
+	}
+}
+
+func TestProductsWithActiveVariantsOnlyDropsFullySoldOutProducts(t *testing.T) {
+	products := Products{
+		{
+			ID: 1,
+			Variants: ProductVariants{
+				{ID: 1, IsActive: true},
+			},
+		},
+		{
+			// Every variant turned off: nothing sellable, must be excluded entirely.
+			ID: 2,
+			Variants: ProductVariants{
+				{ID: 2, IsActive: false},
+			},
+		},
+	}
+	got := products.WithActiveVariantsOnly()
+	if len(got) != 1 || got[0].ID != 1 {
+		t.Fatalf("expected only product 1 to survive, got %+v", got)
+	}
+}
+
 func TestDeliveryZoneFuzzyMatchingAndFreeShipping(t *testing.T) {
 	freeAt := 80000.0
 	zones := DeliveryZones{

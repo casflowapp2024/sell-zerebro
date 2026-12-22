@@ -46,18 +46,18 @@ func (r *OrderRepository) CreateOrderTrx(ctx context.Context, tx pgx.Tx, o *doma
 		Columns(
 			"org_id", "customer_id", "public_code", "source", "fulfillment_type",
 			"delivery_zone_id", "delivery_zone_name", "delivery_address", "delivery_details",
-			"scheduled_for", "subtotal", "delivery_cost", "payment_fee", "discount", "total",
+			"scheduled_for", "subtotal", "delivery_cost", "payment_fee", "discount", "coupon_code", "total",
 			"status", "payment_method", "payment_status", "payment_proof_key", "gateway_reference", "notes",
 		).
 		Values(
 			o.OrgID, o.CustomerID, o.PublicCode, o.Source, o.FulfillmentType,
 			o.DeliveryZoneID, o.DeliveryZoneName, o.DeliveryAddress, o.DeliveryDetails,
-			o.ScheduledFor, o.Subtotal, o.DeliveryCost, o.PaymentFee, o.Discount, o.Total,
+			o.ScheduledFor, o.Subtotal, o.DeliveryCost, o.PaymentFee, o.Discount, o.CouponCode, o.Total,
 			o.Status, o.PaymentMethod, o.PaymentStatus, o.PaymentProofKey, o.GatewayReference, o.Notes,
 		).
 		Suffix(`RETURNING id, org_id, customer_id, public_code, source, fulfillment_type,
 			delivery_zone_id, delivery_zone_name, delivery_address, delivery_details,
-			scheduled_for, subtotal, delivery_cost, payment_fee, discount, total,
+			scheduled_for, subtotal, delivery_cost, payment_fee, discount, coupon_code, total,
 			status, payment_method, payment_status, payment_proof_key, gateway_reference, notes, created_at, updated_at`).
 		ToSql()
 	if err != nil {
@@ -109,7 +109,7 @@ func (r *OrderRepository) ListByOrgID(ctx context.Context, orgID int64, statusFi
 		Select(
 			"o.id", "o.org_id", "o.customer_id", "o.public_code", "o.source", "o.fulfillment_type",
 			"o.delivery_zone_id", "o.delivery_zone_name", "o.delivery_address", "o.delivery_details",
-			"o.scheduled_for", "o.subtotal", "o.delivery_cost", "o.payment_fee", "o.discount", "o.total",
+			"o.scheduled_for", "o.subtotal", "o.delivery_cost", "o.payment_fee", "o.discount", "o.coupon_code", "o.total",
 			"o.status", "o.payment_method", "o.payment_status", "o.payment_proof_key", "o.gateway_reference",
 			"o.notes", "o.created_at", "o.updated_at",
 			"c.full_name", "c.phone", "c.email",
@@ -159,7 +159,7 @@ func (r *OrderRepository) GetByPublicCode(ctx context.Context, publicCode string
 		Select(
 			"o.id", "o.org_id", "o.customer_id", "o.public_code", "o.source", "o.fulfillment_type",
 			"o.delivery_zone_id", "o.delivery_zone_name", "o.delivery_address", "o.delivery_details",
-			"o.scheduled_for", "o.subtotal", "o.delivery_cost", "o.payment_fee", "o.discount", "o.total",
+			"o.scheduled_for", "o.subtotal", "o.delivery_cost", "o.payment_fee", "o.discount", "o.coupon_code", "o.total",
 			"o.status", "o.payment_method", "o.payment_status", "o.payment_proof_key", "o.gateway_reference",
 			"o.notes", "o.created_at", "o.updated_at",
 			"c.full_name", "c.phone", "c.email",
@@ -264,7 +264,7 @@ func scanOrderWrite(row pgx.Row) (*domain.Order, error) {
 	err := row.Scan(
 		&o.ID, &o.OrgID, &o.CustomerID, &o.PublicCode, &o.Source, &o.FulfillmentType,
 		&o.DeliveryZoneID, &o.DeliveryZoneName, &o.DeliveryAddress, &o.DeliveryDetails,
-		&o.ScheduledFor, &o.Subtotal, &o.DeliveryCost, &o.PaymentFee, &o.Discount, &o.Total,
+		&o.ScheduledFor, &o.Subtotal, &o.DeliveryCost, &o.PaymentFee, &o.Discount, &o.CouponCode, &o.Total,
 		&o.Status, &o.PaymentMethod, &o.PaymentStatus, &o.PaymentProofKey, &o.GatewayReference,
 		&o.Notes, &o.CreatedAt, &o.UpdatedAt,
 	)
@@ -279,7 +279,7 @@ func scanOrderRead(row pgx.Row) (*domain.Order, error) {
 	err := row.Scan(
 		&o.ID, &o.OrgID, &o.CustomerID, &o.PublicCode, &o.Source, &o.FulfillmentType,
 		&o.DeliveryZoneID, &o.DeliveryZoneName, &o.DeliveryAddress, &o.DeliveryDetails,
-		&o.ScheduledFor, &o.Subtotal, &o.DeliveryCost, &o.PaymentFee, &o.Discount, &o.Total,
+		&o.ScheduledFor, &o.Subtotal, &o.DeliveryCost, &o.PaymentFee, &o.Discount, &o.CouponCode, &o.Total,
 		&o.Status, &o.PaymentMethod, &o.PaymentStatus, &o.PaymentProofKey, &o.GatewayReference,
 		&o.Notes, &o.CreatedAt, &o.UpdatedAt,
 		&o.CustomerName, &o.CustomerPhone, &o.CustomerEmail,

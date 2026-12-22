@@ -4,6 +4,8 @@ import (
 	"crypto/subtle"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"zerebro/internal/core/domain"
 	"zerebro/internal/core/port"
@@ -87,6 +89,63 @@ func (m *Middlewares) RequireInternalSecret() gin.HandlerFunc {
 		provided := c.GetHeader(enums.HeaderInternalSecret)
 		if provided == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(m.internalSecret)) != 1 {
 			handleError(c, domain.ErrUnauthorized)
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
+// slidingWindowLimiter is a plain in-memory rate limiter keyed by an arbitrary string
+// (typically the client IP). It only works correctly for a single API instance — good
+// enough for the current single-container deployment, but it does not coordinate
+// across replicas. If the API is ever scaled horizontally, this needs to move to a
+// shared store (Redis or similar).
+type slidingWindowLimiter struct {
+	mu       sync.Mutex
+	limit    int
+	window   time.Duration
+	requests map[string][]time.Time
+}
+
+func newSlidingWindowLimiter(limit int, window time.Duration) *slidingWindowLimiter {
+	return &slidingWindowLimiter{
+		limit:    limit,
+		window:   window,
+		requests: make(map[string][]time.Time),
+	}
+}
+
+func (l *slidingWindowLimiter) Allow(key string) bool {
+	now := time.Now()
+	cutoff := now.Add(-l.window)
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	kept := l.requests[key][:0]
+	for _, t := range l.requests[key] {
+		if t.After(cutoff) {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= l.limit {
+		l.requests[key] = kept
+		return false
+	}
+	l.requests[key] = append(kept, now)
+	return true
+}
+
+// paymentProofUploadLimiter caps how many payment-proof images a single IP can upload
+// in a window. The endpoint is anonymous (any buyer, no account), so an IP-based limit
+// is the only practical throttle against someone hammering object storage with junk.
+var paymentProofUploadLimiter = newSlidingWindowLimiter(8, 10*time.Minute)
+
+func (m *Middlewares) RateLimitPaymentProofUpload() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !paymentProofUploadLimiter.Allow(c.ClientIP()) {
+			handleError(c, domain.ErrTooManyRequests)
 			c.Abort()
 			return
 		}

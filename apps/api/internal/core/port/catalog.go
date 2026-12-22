@@ -24,6 +24,11 @@ type CatalogRepository interface {
 	GetProductByID(ctx context.Context, orgID, productID int64) (*domain.Product, error)
 	GetProductBySlug(ctx context.Context, orgID int64, slug string) (*domain.Product, error)
 	DeleteProduct(ctx context.Context, orgID, productID int64) error
+
+	// Google Sheets links, one per org+entity
+	UpsertSheetLink(ctx context.Context, link *domain.CatalogSheetLink) (*domain.CatalogSheetLink, error)
+	ListSheetLinks(ctx context.Context, orgID int64) ([]domain.CatalogSheetLink, error)
+	DeleteSheetLink(ctx context.Context, orgID int64, entity string) error
 }
 
 type CatalogService interface {
@@ -42,4 +47,10 @@ type CatalogService interface {
 	// Public Storefront catalog reads by store slug
 	GetPublicCatalog(ctx context.Context, storeSlug string, search string) (domain.ProductCategories, domain.Products, error)
 	GetPublicProduct(ctx context.Context, storeSlug, productSlug string) (*domain.Product, error)
+
+	// Google Sheets links
+	PreviewSheet(ctx context.Context, sheetURL string) ([][]string, error)
+	SaveSheetLink(ctx context.Context, orgID int64, entity, sheetURL string) (*domain.CatalogSheetLink, error)
+	ListSheetLinks(ctx context.Context, orgID int64) ([]domain.CatalogSheetLink, error)
+	DeleteSheetLink(ctx context.Context, orgID int64, entity string) error
 }

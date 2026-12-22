@@ -1,6 +1,7 @@
 package httphandler
 
 import (
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -31,6 +32,7 @@ type createOrderRequest struct {
 	ScheduledFor    *time.Time              `json:"scheduled_for,omitempty"`
 	PaymentMethod   string                  `json:"payment_method" binding:"required"`
 	PaymentProofKey *string                 `json:"payment_proof_key,omitempty"`
+	CouponCode      *string                 `json:"coupon_code,omitempty"`
 	Notes           *string                 `json:"notes,omitempty"`
 	Items           []domain.OrderItemInput `json:"items" binding:"required,min=1"`
 }
@@ -52,11 +54,13 @@ type orderResponse struct {
 	DeliveryCost     float64            `json:"delivery_cost"`
 	PaymentFee       float64            `json:"payment_fee"`
 	Discount         float64            `json:"discount"`
+	CouponCode       *string            `json:"coupon_code,omitempty"`
 	Total            float64            `json:"total"`
 	Status           string             `json:"status"`
 	PaymentMethod    string             `json:"payment_method"`
 	PaymentStatus    string             `json:"payment_status"`
 	PaymentProofKey  *string            `json:"payment_proof_key,omitempty"`
+	PaymentProofURL  *string            `json:"payment_proof_url,omitempty"`
 	Notes            *string            `json:"notes,omitempty"`
 	Items            []domain.OrderItem `json:"items"`
 	CreatedAt        time.Time          `json:"created_at"`
@@ -81,11 +85,13 @@ func toOrderResponse(o *domain.Order) orderResponse {
 		DeliveryCost:     o.DeliveryCost,
 		PaymentFee:       o.PaymentFee,
 		Discount:         o.Discount,
+		CouponCode:       o.CouponCode,
 		Total:            o.Total,
 		Status:           o.Status,
 		PaymentMethod:    o.PaymentMethod,
 		PaymentStatus:    o.PaymentStatus,
 		PaymentProofKey:  o.PaymentProofKey,
+		PaymentProofURL:  o.ResolvedPaymentProofURL,
 		Notes:            o.Notes,
 		Items:            o.Items,
 		CreatedAt:        o.CreatedAt,
@@ -106,6 +112,7 @@ func toOrderInput(req createOrderRequest) domain.CreateOrderInput {
 		ScheduledFor:    req.ScheduledFor,
 		PaymentMethod:   req.PaymentMethod,
 		PaymentProofKey: req.PaymentProofKey,
+		CouponCode:      req.CouponCode,
 		Notes:           req.Notes,
 		Items:           req.Items,
 	}
@@ -137,6 +144,38 @@ func (h *OrderHandler) CreatePublic(c *gin.Context) {
 		return
 	}
 	handleSuccess(c, http.StatusCreated, toOrderResponse(order))
+}
+
+func (h *OrderHandler) UploadPaymentProof(c *gin.Context) {
+	fileHeader, err := c.FormFile(enums.FormFieldImage)
+	if err != nil {
+		handleError(c, domain.ErrImageRequired)
+		return
+	}
+	if fileHeader.Size > enums.MaxPaymentProofImageBytes {
+		handleError(c, domain.ErrImageTooLarge)
+		return
+	}
+
+	file, err := fileHeader.Open()
+	if err != nil {
+		handleError(c, domain.ErrBadInput)
+		return
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, enums.MaxPaymentProofImageBytes+1))
+	if err != nil {
+		handleError(c, domain.ErrBadInput)
+		return
+	}
+
+	uploaded, err := h.svc.UploadPaymentProof(c.Request.Context(), c.Param("slug"), data)
+	if err != nil {
+		handleError(c, err)
+		return
+	}
+	handleSuccess(c, http.StatusCreated, gin.H{"proof_key": uploaded.ImageKey})
 }
 
 func (h *OrderHandler) GetPublicByCode(c *gin.Context) {
