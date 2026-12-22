@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type CartSheetView = "items" | "checkout";
+export type CartSheetView = "items" | "info" | "payment";
 
 interface CartUiState {
   isOpen: boolean;

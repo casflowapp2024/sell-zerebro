@@ -6,15 +6,14 @@ import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { apiRequest } from "@/lib/api/client";
 import { resolveStorefrontFonts } from "@/lib/fonts/storefrontFonts";
-import { CartItemList } from "@/components/storefront/CartItemList";
-import { CheckoutForm } from "@/components/storefront/CheckoutForm";
+import { CheckoutFlow } from "@/components/storefront/CheckoutFlow";
 import { useCartStore } from "@/store/cartStore";
 import type { DeliveryZone, PublicStorefront } from "@/types/zerebro";
 
 // Full-page checkout. Kept for direct links (shared from WhatsApp, bookmarked, or
 // opened with JavaScript disabled) and as a fallback when arriving without having
 // browsed the catalog first. The primary path for a customer who is already shopping
-// is the CartSheet, which reuses CheckoutForm without a page navigation.
+// is the CartSheet, which reuses CheckoutFlow without a page navigation.
 export default function StoreCheckoutPage() {
   const params = useParams<{ slug: string }>();
   const router = useRouter();
@@ -118,16 +117,13 @@ export default function StoreCheckoutPage() {
             </Link>
           </div>
         ) : (
-          <>
-            <CartItemList slug={slug} />
-            <CheckoutForm
-              slug={slug}
-              store={store}
-              zones={zones}
-              variant="page"
-              onSuccess={(code) => router.push(`/store/${slug}/pedido/${code}`)}
-            />
-          </>
+          <CheckoutFlow
+            slug={slug}
+            store={store}
+            zones={zones}
+            variant="page"
+            onSuccess={(code) => router.push(`/store/${slug}/pedido/${code}`)}
+          />
         )}
       </div>
     </main>
