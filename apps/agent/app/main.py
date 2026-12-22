@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 import hmac
 import logging
+from contextlib import asynccontextmanager
 
+import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool
@@ -31,7 +32,10 @@ async def lifespan(app: FastAPI):
         checkpointer = AsyncPostgresSaver(pool)
         await checkpointer.setup()
         logger.info("PostgreSQL LangGraph checkpointer initialized (zero Redis)")
-    except Exception as exc:
+    except psycopg.Error as exc:
+        # Covers pool-level failures too (PoolTimeout, PoolClosed, TooManyRequests
+        # all subclass psycopg.OperationalError), so a Postgres hiccup at boot just
+        # disables the checkpointer instead of crashing the whole agent service.
         logger.warning("Postgres checkpointer unavailable at startup: %s", exc)
 
     app.state.repo = repo
