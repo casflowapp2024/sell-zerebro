@@ -40,8 +40,8 @@ export default function OrgDashboardLayout({
   ];
 
   return (
-    <div className="min-h-screen flex bg-[var(--background)]">
-      <aside className="w-64 shrink-0 border-r border-[var(--border)] bg-white flex flex-col justify-between p-5">
+    <div className="h-screen flex bg-[var(--background)] overflow-hidden">
+      <aside className="w-64 shrink-0 overflow-y-auto border-r border-[var(--border)] bg-white flex flex-col justify-between p-5">
         <div>
           <div className="mb-6">
             <p className="text-xs font-semibold uppercase tracking-widest text-[var(--primary)]">
