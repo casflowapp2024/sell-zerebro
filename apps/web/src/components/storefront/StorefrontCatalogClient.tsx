@@ -190,59 +190,61 @@ export default function StorefrontCatalogClient({ store, categories, products, z
         } as React.CSSProperties
       }
     >
-      {/* Sticky Header */}
-      <header
-        className="sticky top-0 z-30 px-5 py-3.5 flex items-center justify-between shadow-xs"
-        style={{ backgroundColor: "var(--store-primary)" }}
-      >
-        <div className="flex items-center gap-2.5">
-          {organization.logo_url && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={organization.logo_url}
-              alt={organization.name}
-              className="h-8 w-8 rounded-full object-cover"
-            />
-          )}
-          <span
-            className="text-base font-bold uppercase tracking-wide"
-            style={{ color: "var(--store-accent)", fontFamily: displayFontFamily }}
-          >
-            {organization.name}
-          </span>
+      {/* Sticky Header + Social Icons */}
+      <div className="sticky top-0 z-30 shadow-xs">
+        <header
+          className="px-5 py-3.5 flex items-center justify-between"
+          style={{ backgroundColor: "var(--store-primary)" }}
+        >
+          <div className="flex items-center gap-2.5">
+            {organization.logo_url && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={organization.logo_url}
+                alt={organization.name}
+                className="h-8 w-8 rounded-full object-cover"
+              />
+            )}
+            <span
+              className="text-base font-bold uppercase tracking-wide"
+              style={{ color: "var(--store-accent)", fontFamily: displayFontFamily }}
+            >
+              {organization.name}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setHoursOpen(true);
+                document.getElementById("horarios-tienda")?.scrollIntoView({ behavior: "smooth" });
+              }}
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold cursor-pointer ${
+                is_open_now ? "bg-emerald-950/15 text-emerald-950" : "bg-red-950/15 text-red-950"
+              }`}
+            >
+              {openStatusLabel}
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => {
-              setHoursOpen(true);
-              document.getElementById("horarios-tienda")?.scrollIntoView({ behavior: "smooth" });
-            }}
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold cursor-pointer ${
-              is_open_now ? "bg-emerald-950/15 text-emerald-950" : "bg-red-950/15 text-red-950"
-            }`}
+            onClick={() => openCart("items")}
+            className="relative inline-flex items-center justify-center rounded-full p-2 transition hover:opacity-80 cursor-pointer"
+            aria-label="Ver tu pedido"
           >
-            {openStatusLabel}
+            <ShoppingBag className="h-5 w-5" style={{ color: "var(--store-accent)" }} />
+            {cartCount > 0 && (
+              <span
+                className="absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
+                style={{ backgroundColor: "var(--store-accent)" }}
+              >
+                {cartCount}
+              </span>
+            )}
           </button>
-        </div>
+        </header>
 
-        <button
-          type="button"
-          onClick={() => openCart("items")}
-          className="relative inline-flex items-center justify-center rounded-full p-2 transition hover:opacity-80 cursor-pointer"
-          aria-label="Ver tu pedido"
-        >
-          <ShoppingBag className="h-5 w-5" style={{ color: "var(--store-accent)" }} />
-          {cartCount > 0 && (
-            <span
-              className="absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
-              style={{ backgroundColor: "var(--store-accent)" }}
-            >
-              {cartCount}
-            </span>
-          )}
-        </button>
-      </header>
-
-      <SocialIconsBar socialLinks={config.social_links} />
+        <SocialIconsBar socialLinks={config.social_links} />
+      </div>
 
       {/* Closed Store Notice */}
       {!is_open_now && (

@@ -204,7 +204,7 @@ export default function StorefrontDesignerPage() {
         <div className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
       )}
 
-      <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] items-start">
+      <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr]">
         {/* Editor Controls */}
         <div className="space-y-6">
           {/* Brand & Colors */}
