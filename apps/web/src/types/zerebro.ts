@@ -1,6 +1,15 @@
 export type BusinessCategory = "restaurant" | "bakery" | "retail" | "digital_goods";
 export type ThemePreset = "artisan" | "modern" | "editorial" | "minimal";
 export type HeroDividerStyle = "wave" | "none";
+export type LayoutSectionId =
+  | "hero"
+  | "search"
+  | "featured"
+  | "categories"
+  | "catalog"
+  | "hours"
+  | "social";
+export type LayoutSectionSize = "compact" | "normal" | "large";
 
 export interface User {
   id: number;
@@ -18,6 +27,7 @@ export interface Organization {
   business_category: BusinessCategory;
   description?: string | null;
   logo_key?: string | null;
+  logo_url?: string | null;
   currency: string;
   timezone: string;
   is_active: boolean;
@@ -44,14 +54,23 @@ export interface StorefrontHero {
   headline: string;
   subheadline: string;
   banner_key?: string;
+  banner_url?: string;
   divider_style: HeroDividerStyle;
+}
+
+export interface TimeRange {
+  open_time: string;
+  close_time: string;
 }
 
 export interface BusinessHour {
   weekday: string;
   is_open: boolean;
+  // Kept for backward compatibility with configs saved before split shifts existed.
+  // The dashboard editor and public storefront should read `ranges` instead.
   open_time: string;
   close_time: string;
+  ranges?: TimeRange[];
 }
 
 export interface FulfillmentModes {
@@ -86,6 +105,16 @@ export interface SocialLinks {
   tiktok?: string;
 }
 
+export interface LayoutSection {
+  id: LayoutSectionId;
+  visible: boolean;
+  size: LayoutSectionSize;
+}
+
+export interface StorefrontLayout {
+  sections: LayoutSection[];
+}
+
 export interface StorefrontConfig {
   org_id?: number;
   theme_preset: ThemePreset;
@@ -96,6 +125,7 @@ export interface StorefrontConfig {
   fulfillment_modes: FulfillmentModes;
   payment_methods: PaymentMethods;
   social_links: SocialLinks;
+  layout: StorefrontLayout;
   is_published: boolean;
   updated_at?: string;
 }
@@ -104,6 +134,17 @@ export interface PublicStorefront {
   organization: Organization;
   config: StorefrontConfig;
   is_open_now: boolean;
+  next_opening_at?: string | null;
+}
+
+/** Served at GET /public/stores/:slug instead of PublicStorefront once the owner
+ * unpublishes the store: just enough branding for a maintenance page. */
+export interface StorefrontMaintenanceInfo {
+  is_published: false;
+  organization_name: string;
+  logo_url?: string | null;
+  colors: StorefrontColors;
+  social_links: SocialLinks;
 }
 
 export type ProductType = "physical" | "digital";
@@ -144,6 +185,10 @@ export interface ProductVariant {
   reserved?: number;
   low_stock_threshold: number;
   track_inventory: boolean;
+  // Public-read-only: resolved server-side from the parent product's promotion.
+  // Absent/undefined when there is no active discount right now.
+  effective_price?: number;
+  promo_label?: string;
 }
 
 export interface ProductModifier {
@@ -195,6 +240,39 @@ export interface DeliveryZone {
   aliases: string[];
 }
 
+export interface CatalogSheetLink {
+  entity: "products" | "categories" | "zones";
+  sheet_url: string;
+  last_synced_at?: string | null;
+  last_row_count?: number | null;
+  last_error?: string | null;
+}
+
+export type CouponDiscountType = "percentage" | "fixed" | "free_delivery";
+
+export interface Coupon {
+  id?: number;
+  code: string;
+  description?: string;
+  discount_type: CouponDiscountType;
+  discount_value: number;
+  max_discount_amount?: number | null;
+  min_order_amount?: number | null;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  usage_limit?: number | null;
+  used_count?: number;
+  per_customer_limit?: number | null;
+  is_active: boolean;
+  created_at?: string;
+}
+
+export interface AppliedCoupon {
+  code: string;
+  label: string;
+  amount: number;
+}
+
 export type OrderStatus =
   | "pending"
   | "confirmed"
@@ -232,15 +310,18 @@ export interface Order {
   delivery_zone_name?: string | null;
   delivery_address?: string | null;
   delivery_details?: string | null;
+  scheduled_for?: string | null;
   subtotal: number;
   delivery_cost: number;
   payment_fee: number;
   discount: number;
+  coupon_code?: string | null;
   total: number;
   status: OrderStatus;
   payment_method: "transfer" | "cash" | "wompi";
   payment_status: PaymentStatus;
   payment_proof_key?: string | null;
+  payment_proof_url?: string | null;
   notes?: string | null;
   items: OrderItem[];
   created_at: string;

@@ -400,6 +400,72 @@ func (r *CatalogRepository) DeleteProduct(ctx context.Context, orgID, productID 
 	return nil
 }
 
+// ======================== Google Sheets Links ========================
+
+func (r *CatalogRepository) UpsertSheetLink(ctx context.Context, link *domain.CatalogSheetLink) (*domain.CatalogSheetLink, error) {
+	query, args, err := r.db.QueryBuilder.
+		Insert("catalog_sheet_links").
+		Columns("org_id", "entity", "sheet_url", "sheet_id", "gid", "last_synced_at", "last_row_count", "last_error").
+		Values(link.OrgID, link.Entity, link.SheetURL, link.SheetID, link.GID, link.LastSyncedAt, link.LastRowCount, link.LastError).
+		Suffix(`ON CONFLICT (org_id, entity) DO UPDATE SET
+			sheet_url = EXCLUDED.sheet_url,
+			sheet_id = EXCLUDED.sheet_id,
+			gid = EXCLUDED.gid,
+			last_synced_at = COALESCE(EXCLUDED.last_synced_at, catalog_sheet_links.last_synced_at),
+			last_row_count = COALESCE(EXCLUDED.last_row_count, catalog_sheet_links.last_row_count),
+			last_error = EXCLUDED.last_error,
+			updated_at = NOW()
+		RETURNING id, org_id, entity, sheet_url, sheet_id, gid, last_synced_at, last_row_count, last_error, created_at, updated_at`).
+		ToSql()
+	if err != nil {
+		return nil, err
+	}
+	return scanSheetLink(r.db.QueryRow(ctx, query, args...))
+}
+
+func (r *CatalogRepository) ListSheetLinks(ctx context.Context, orgID int64) ([]domain.CatalogSheetLink, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, org_id, entity, sheet_url, sheet_id, gid, last_synced_at, last_row_count, last_error, created_at, updated_at
+		FROM catalog_sheet_links WHERE org_id = $1 ORDER BY entity ASC
+	`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]domain.CatalogSheetLink, 0)
+	for rows.Next() {
+		link, err := scanSheetLink(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *link)
+	}
+	return out, rows.Err()
+}
+
+func (r *CatalogRepository) DeleteSheetLink(ctx context.Context, orgID int64, entity string) error {
+	tag, err := r.db.Exec(ctx, "DELETE FROM catalog_sheet_links WHERE org_id = $1 AND entity = $2", orgID, entity)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrSheetLinkNotFound
+	}
+	return nil
+}
+
+func scanSheetLink(row pgx.Row) (*domain.CatalogSheetLink, error) {
+	var l domain.CatalogSheetLink
+	if err := row.Scan(
+		&l.ID, &l.OrgID, &l.Entity, &l.SheetURL, &l.SheetID, &l.GID,
+		&l.LastSyncedAt, &l.LastRowCount, &l.LastError, &l.CreatedAt, &l.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	return &l, nil
+}
+
 func (r *CatalogRepository) hydrateProducts(ctx context.Context, products domain.Products, productIDs []int64) (domain.Products, error) {
 	// 1. Variants + Stock
 	vRows, err := r.db.Query(ctx, `

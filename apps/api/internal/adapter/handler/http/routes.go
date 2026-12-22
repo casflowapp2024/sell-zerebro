@@ -10,6 +10,7 @@ type Handlers struct {
 	Storefront   *StorefrontHandler
 	Catalog      *CatalogHandler
 	DeliveryZone *DeliveryZoneHandler
+	Coupon       *CouponHandler
 	Order        *OrderHandler
 	WhatsApp     *WhatsAppHandler
 }
@@ -37,9 +38,11 @@ func RegisterRoutes(r *gin.Engine, h *Handlers) {
 		{
 			orgScoped.GET("", h.Organization.Get)
 			orgScoped.PATCH("", h.Middlewares.RequireOrgAdmin(), h.Organization.Update)
+			orgScoped.POST("/logo", h.Middlewares.RequireOrgAdmin(), h.Organization.UploadLogo)
 
 			orgScoped.GET("/storefront", h.Storefront.Get)
 			orgScoped.PUT("/storefront", h.Middlewares.RequireOrgAdmin(), h.Storefront.Update)
+			orgScoped.POST("/storefront/banner", h.Middlewares.RequireOrgAdmin(), h.Storefront.UploadBanner)
 
 			// Custom Domains
 			orgScoped.GET("/domains", h.Storefront.ListDomains)
@@ -61,11 +64,23 @@ func RegisterRoutes(r *gin.Engine, h *Handlers) {
 			orgScoped.PUT("/products/:product_id", h.Middlewares.RequireOrgAdmin(), h.Catalog.UpdateProduct)
 			orgScoped.DELETE("/products/:product_id", h.Middlewares.RequireOrgAdmin(), h.Catalog.DeleteProduct)
 
+			// Catalog: Google Sheets links
+			orgScoped.POST("/catalog/sheet-preview", h.Middlewares.RequireOrgAdmin(), h.Catalog.PreviewSheet)
+			orgScoped.PUT("/catalog/sheet-link", h.Middlewares.RequireOrgAdmin(), h.Catalog.SaveSheetLink)
+			orgScoped.GET("/catalog/sheet-links", h.Catalog.ListSheetLinks)
+			orgScoped.DELETE("/catalog/sheet-link/:entity", h.Middlewares.RequireOrgAdmin(), h.Catalog.DeleteSheetLink)
+
 			// Delivery Zones & Neighborhood Aliases
 			orgScoped.GET("/delivery-zones", h.DeliveryZone.List)
 			orgScoped.POST("/delivery-zones", h.Middlewares.RequireOrgAdmin(), h.DeliveryZone.Create)
 			orgScoped.PUT("/delivery-zones/:zone_id", h.Middlewares.RequireOrgAdmin(), h.DeliveryZone.Update)
 			orgScoped.DELETE("/delivery-zones/:zone_id", h.Middlewares.RequireOrgAdmin(), h.DeliveryZone.Delete)
+
+			// Coupons
+			orgScoped.GET("/coupons", h.Coupon.List)
+			orgScoped.POST("/coupons", h.Middlewares.RequireOrgAdmin(), h.Coupon.Create)
+			orgScoped.PUT("/coupons/:coupon_id", h.Middlewares.RequireOrgAdmin(), h.Coupon.Update)
+			orgScoped.DELETE("/coupons/:coupon_id", h.Middlewares.RequireOrgAdmin(), h.Coupon.Delete)
 
 			// Orders Management
 			orgScoped.GET("/orders", h.Order.List)
@@ -98,6 +113,7 @@ func RegisterRoutes(r *gin.Engine, h *Handlers) {
 		public.GET("/stores/:slug/delivery-zones", h.DeliveryZone.ListPublic)
 		public.POST("/stores/:slug/orders/quote", h.Order.QuotePublic)
 		public.POST("/stores/:slug/orders", h.Order.CreatePublic)
+		public.POST("/stores/:slug/payment-proof", h.Middlewares.RateLimitPaymentProofUpload(), h.Order.UploadPaymentProof)
 		public.GET("/orders/:code", h.Order.GetPublicByCode)
 	}
 

@@ -15,6 +15,18 @@ Diseñada para operar con **infraestructura mínima y alto margen** sobre **Cool
 | [docs/database-schema.md](docs/database-schema.md) | Diagrama ER y referencia completa de todas las tablas (`000001`–`000007`). |
 | [docs/api-reference.md](docs/api-reference.md) | Mapa de todos los endpoints HTTP, autenticación, webhooks de Meta e integración interna `api ↔ agent`. |
 | [docs/coolify-deployment.md](docs/coolify-deployment.md) | Guía paso a paso para desplegar en producción sobre Coolify (4 recursos independientes + *Network aliases* + dominios propios). |
+| [docs/plan-features-2026.md](docs/plan-features-2026.md) | **Plan maestro** de las nuevas funcionalidades: qué ya existe, orden de ejecución, dependencias y convenciones transversales. |
+
+### Planes de funcionalidades en curso
+
+| Plan | Funcionalidades que cubre |
+| :--- | :--- |
+| [Plan 01](docs/plan-01-disponibilidad-horarios-pedidos-programados.md) | Botón de disponible/agotado, horarios de atención configurables, tienda cerrada con pedidos programados. |
+| [Plan 02](docs/plan-02-carrito-deslizable.md) | Carrito deslizable que se minimiza y maximiza sin cambiar de página. |
+| [Plan 03](docs/plan-03-marca-y-layout.md) | Subida de logo y portada, y secciones de la tienda reordenables y redimensionables. |
+| [Plan 04](docs/plan-04-motor-de-promociones.md) | Descuentos por producto, envío gratis, cupones y combos/2x1. |
+| [Plan 05](docs/plan-05-google-sheets.md) | Enlace directo del catálogo con una hoja de Google. |
+| [Plan 06](docs/plan-06-adiciones-ajustes-y-calidad.md) | Editor de grupos de adiciones, redes sociales, publicación, edición en línea de categorías y zonas, comprobante como imagen, navegación de la tienda, Vitest e integración continua. |
 
 ---
 

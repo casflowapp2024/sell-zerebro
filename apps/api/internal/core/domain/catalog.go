@@ -1,11 +1,9 @@
 package domain
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"math"
-	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -93,6 +91,13 @@ type ProductVariant struct {
 
 	// Stock (1:1 variant_stock)
 	Stock VariantStock
+
+	// Hydrated / derived fields (not persisted): the price after the parent
+	// product's promotion, and its badge label, both resolved as of "now" in the
+	// store's timezone. Nil/empty when there is no active promotion — callers must
+	// not treat a missing value as a zero discount.
+	ResolvedEffectivePrice *float64
+	ResolvedPromoLabel     string
 }
 
 type ProductVariants []ProductVariant
@@ -313,6 +318,44 @@ func (pr ProductPromotion) ApplyTo(basePrice float64, now time.Time, timezone st
 	return math.Round(discounted*100) / 100
 }
 
+// Label returns a short badge for this promotion, e.g. "-20%" or "-$3.000", suitable
+// to show next to a struck-through price in the dashboard or storefront. Empty when
+// the promotion is disabled OR simply not active right now (e.g. a Monday-only promo
+// viewed on a Tuesday) — callers should treat "" as "don't render a badge", mirroring
+// exactly when ApplyTo would leave the price unchanged.
+func (pr ProductPromotion) Label(now time.Time, timezone string) string {
+	if !pr.IsActiveAt(now, timezone) {
+		return ""
+	}
+	if pr.DiscountType == enums.PromoDiscountPercentage {
+		return fmt.Sprintf("-%s%%", strconv.FormatFloat(pr.DiscountValue, 'f', -1, 64))
+	}
+	return fmt.Sprintf("-$%s", formatColombianPesos(pr.DiscountValue))
+}
+
+// formatColombianPesos renders a whole-peso amount with the "." thousands separator
+// used throughout Colombian pricing (e.g. 3000 -> "3.000"). Pesos have no subunit in
+// everyday use, so this rounds rather than carrying cents.
+func formatColombianPesos(v float64) string {
+	n := int64(math.Round(v))
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	digits := strconv.FormatInt(n, 10)
+	var b strings.Builder
+	for i, d := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteRune(d)
+	}
+	if neg {
+		return "-" + b.String()
+	}
+	return b.String()
+}
+
 // ======================== Variants & Stock ========================
 
 func (vs ProductVariants) Normalize() {
@@ -358,6 +401,65 @@ func (s VariantStock) Available() int {
 	return avail
 }
 
+// ActiveOnly keeps only the variants a merchant has not turned off. This is distinct
+// from running out of stock: a variant with TrackInventory and zero Available() stays
+// visible to customers as "sold out", while an inactive variant is a hard kill switch
+// the merchant flipped and must disappear entirely from public reads.
+func (vs ProductVariants) ActiveOnly() ProductVariants {
+	out := make(ProductVariants, 0, len(vs))
+	for _, v := range vs {
+		if v.IsActive {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// WithActiveVariantsOnly returns a copy of p whose Variants have been filtered to the
+// ones the merchant has not turned off. Used on the public read paths only: the admin
+// catalog list must keep showing inactive variants so the merchant can re-enable them.
+func (p Product) WithActiveVariantsOnly() Product {
+	p.Variants = p.Variants.ActiveOnly()
+	return p
+}
+
+// WithResolvedPromotion sets ResolvedEffectivePrice and ResolvedPromoLabel on every
+// variant based on this product's promotion, evaluated at `now` in `timezone`. Used on
+// public read paths so the storefront and the WhatsApp agent's catalog tool always
+// show the same discounted price BuildOrderQuote would actually charge — the fields
+// are display-only, never an input to pricing.
+func (p Product) WithResolvedPromotion(now time.Time, timezone string) Product {
+	if !p.Promotion.IsActiveAt(now, timezone) {
+		return p
+	}
+	label := p.Promotion.Label(now, timezone)
+	variants := make(ProductVariants, len(p.Variants))
+	for i, v := range p.Variants {
+		effective := p.Promotion.ApplyTo(v.Price, now, timezone)
+		v.ResolvedEffectivePrice = &effective
+		v.ResolvedPromoLabel = label
+		variants[i] = v
+	}
+	p.Variants = variants
+	return p
+}
+
+// WithActiveVariantsOnly filters every product's variants to the active ones, then
+// drops any product left with nothing sellable. A product with every variant turned
+// off has nothing left to show or order, so it is excluded entirely rather than shown
+// empty.
+func (ps Products) WithActiveVariantsOnly() Products {
+	out := make(Products, 0, len(ps))
+	for _, p := range ps {
+		withActive := p.WithActiveVariantsOnly()
+		if len(withActive.Variants) == 0 {
+			continue
+		}
+		out = append(out, withActive)
+	}
+	return out
+}
+
 // ======================== Modifier Groups ========================
 
 func (gs ModifierGroups) Normalize() {
@@ -389,27 +491,73 @@ func (gs ModifierGroups) Validate() error {
 	return nil
 }
 
+type resolvedModifier struct {
+	group    ModifierGroup
+	modifier Modifier
+}
+
+// ResolveSelection looks up every selected modifier against this product's real modifier
+// groups and returns the selections with their price and labels replaced by the
+// authoritative catalog data. It never trusts PriceDelta, Name, or GroupName coming from the
+// client: a selection whose ModifierID does not belong to this product, or that points at an
+// inactive modifier, is rejected outright rather than silently dropped or priced as given.
+func (gs ModifierGroups) ResolveSelection(selected []SelectedModifier) ([]SelectedModifier, error) {
+	byID := make(map[int64]resolvedModifier)
+	for _, g := range gs {
+		for _, m := range g.Modifiers {
+			byID[m.ID] = resolvedModifier{group: g, modifier: m}
+		}
+	}
+
+	resolved := make([]SelectedModifier, 0, len(selected))
+	for _, sel := range selected {
+		rm, ok := byID[sel.ModifierID]
+		if !ok || !rm.modifier.IsActive {
+			return nil, ErrInvalidModifierSelection
+		}
+		resolved = append(resolved, SelectedModifier{
+			ModifierID: rm.modifier.ID,
+			GroupName:  rm.group.Name,
+			Name:       rm.modifier.Name,
+			PriceDelta: rm.modifier.PriceDelta,
+		})
+	}
+	return resolved, nil
+}
+
+// ValidateSelection enforces each group's MinSelect, MaxSelect, and IsRequired constraints
+// against an already-resolved selection (see ResolveSelection). It must run after
+// ResolveSelection, because it trusts ModifierID to identify which group a selection belongs
+// to.
+func (gs ModifierGroups) ValidateSelection(selected []SelectedModifier) error {
+	modifierToGroup := make(map[int64]int64)
+	for _, g := range gs {
+		for _, m := range g.Modifiers {
+			modifierToGroup[m.ID] = g.ID
+		}
+	}
+
+	countByGroup := make(map[int64]int)
+	for _, sel := range selected {
+		if groupID, ok := modifierToGroup[sel.ModifierID]; ok {
+			countByGroup[groupID]++
+		}
+	}
+
+	for _, g := range gs {
+		count := countByGroup[g.ID]
+		if g.IsRequired && count == 0 {
+			return ErrModifierGroupRequired
+		}
+		if count < g.MinSelect || count > g.MaxSelect {
+			return ErrModifierSelectionOutOfRange
+		}
+	}
+	return nil
+}
+
 func PrepareProductImageUpload(orgID int64, data []byte) (string, string, error) {
-	if len(data) == 0 {
-		return "", "", ErrImageRequired
-	}
-	if len(data) > enums.MaxProductImageBytes {
-		return "", "", ErrImageTooLarge
-	}
-
-	contentType := http.DetectContentType(data)
-	ext, ok := enums.AllowedProductImageTypes[contentType]
-	if !ok {
-		return "", "", ErrInvalidImageType
-	}
-
-	buf := make([]byte, enums.ProductImageTokenBytes)
-	if _, err := rand.Read(buf); err != nil {
-		return "", "", err
-	}
-
-	key := fmt.Sprintf("%s/%d/%s/%s%s", enums.ProductImageKeyPrefix, orgID, enums.ProductImageSubdir, hex.EncodeToString(buf), ext)
-	return key, contentType, nil
+	return PrepareImageUpload(orgID, data, enums.ImageKindProduct)
 }
 
 // ======================== Text / Slug helpers ========================

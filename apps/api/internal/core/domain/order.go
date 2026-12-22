@@ -67,6 +67,7 @@ type Order struct {
 	DeliveryCost     float64
 	PaymentFee       float64
 	Discount         float64
+	CouponCode       *string
 	Total            float64
 	Status           string
 	PaymentMethod    string
@@ -78,8 +79,9 @@ type Order struct {
 	UpdatedAt        time.Time
 
 	// Hydrated fields
-	CustomerName  string
-	CustomerPhone string
+	ResolvedPaymentProofURL *string
+	CustomerName            string
+	CustomerPhone           string
 	CustomerEmail *string
 	Items         []OrderItem
 }
@@ -98,19 +100,27 @@ type CreateOrderInput struct {
 	ScheduledFor    *time.Time
 	PaymentMethod   string
 	PaymentProofKey *string
+	CouponCode      *string
 	Notes           *string
 	Items           []OrderItemInput
 }
 
 type OrderQuote struct {
-	Items            []OrderItem `json:"items"`
-	Subtotal         float64     `json:"subtotal"`
-	DeliveryCost     float64     `json:"delivery_cost"`
-	PaymentFee       float64     `json:"payment_fee"`
-	SurchargePercent float64     `json:"surcharge_percent"`
-	Total            float64     `json:"total"`
-	MeetsZoneMinimum bool        `json:"meets_zone_minimum"`
-	MissingForMin    float64     `json:"missing_for_min"`
+	Items            []OrderItem    `json:"items"`
+	Subtotal         float64        `json:"subtotal"`
+	DeliveryCost     float64        `json:"delivery_cost"`
+	PaymentFee       float64        `json:"payment_fee"`
+	SurchargePercent float64        `json:"surcharge_percent"`
+	Discount         float64        `json:"discount"`
+	AppliedCoupon    *AppliedCoupon `json:"applied_coupon,omitempty"`
+	Total            float64        `json:"total"`
+	MeetsZoneMinimum bool           `json:"meets_zone_minimum"`
+	MissingForMin    float64        `json:"missing_for_min"`
+	// Free shipping, surfaced so the storefront can show "you're $X away from free
+	// delivery" instead of the threshold existing only in the zone's own config.
+	// FreeShippingThreshold is nil when the zone has none configured.
+	FreeShippingThreshold  *float64 `json:"free_shipping_threshold,omitempty"`
+	MissingForFreeShipping float64  `json:"missing_for_free_shipping"`
 }
 
 // ======================== Pricing & Building ========================
@@ -137,10 +147,24 @@ func (in *CreateOrderInput) Normalize() {
 			in.DeliveryAddress = &t
 		}
 	}
+	if in.CouponCode != nil {
+		c := strings.ToUpper(StripAccents(strings.TrimSpace(*in.CouponCode)))
+		if c == "" {
+			in.CouponCode = nil
+		} else {
+			in.CouponCode = &c
+		}
+	}
 }
 
 // BuildOrderQuote prices every item against authoritative catalog data, applies active
-// promotions, delivery zone rules, and optional Wompi surcharge.
+// promotions, delivery zone rules, an optional coupon, and optional Wompi surcharge.
+//
+// coupon may be nil (no coupon applied). When non-nil, couponCustomerUses must be the
+// number of times this same customer has already redeemed it — the caller looks this
+// up via the repository, since BuildOrderQuote itself does no I/O; the domain only
+// decides whether that count, combined with the coupon's own rules, still allows this
+// redemption.
 func BuildOrderQuote(
 	input CreateOrderInput,
 	catalog Products,
@@ -148,6 +172,8 @@ func BuildOrderQuote(
 	sf StorefrontConfig,
 	timezone string,
 	now time.Time,
+	coupon *Coupon,
+	couponCustomerUses int,
 ) (*OrderQuote, error) {
 	if len(input.Items) == 0 {
 		return nil, ErrOrderItemsEmpty
@@ -172,6 +198,13 @@ func BuildOrderQuote(
 		if !ok {
 			return nil, ErrVariantNotFound
 		}
+		// A merchant can turn a whole product off (sold out everywhere) independently
+		// of turning off one of its variants (sold out in that size/presentation only).
+		// Both must be enforced here, in the domain, so no caller of BuildOrderQuote can
+		// accidentally sell something the merchant marked unavailable.
+		if !prod.IsActive {
+			return nil, ErrProductUnavailable
+		}
 
 		var matchedVariant *ProductVariant
 		for i := range prod.Variants {
@@ -183,16 +216,28 @@ func BuildOrderQuote(
 		if matchedVariant == nil {
 			return nil, ErrVariantNotFound
 		}
+		if !matchedVariant.IsActive {
+			return nil, ErrVariantUnavailable
+		}
 		if matchedVariant.Stock.TrackInventory && matchedVariant.Stock.Available() < line.Quantity {
 			return nil, ErrInsufficientStock
 		}
 
 		baseUnit := prod.Promotion.ApplyTo(matchedVariant.Price, now, timezone)
-		modDelta := 0.0
-		mods := line.SelectedModifiers
-		if mods == nil {
-			mods = []SelectedModifier{}
+
+		// Never trust price_delta, name, or group_name from the client: resolve every
+		// selected modifier against this product's real modifier groups so the price
+		// charged always matches the catalog, then enforce each group's min/max/required
+		// constraints against that resolved selection.
+		mods, err := prod.ModifierGroups.ResolveSelection(line.SelectedModifiers)
+		if err != nil {
+			return nil, err
 		}
+		if err := prod.ModifierGroups.ValidateSelection(mods); err != nil {
+			return nil, err
+		}
+
+		modDelta := 0.0
 		for _, m := range mods {
 			modDelta += m.PriceDelta
 		}
@@ -216,18 +261,52 @@ func BuildOrderQuote(
 		})
 	}
 
+	// Validated against the subtotal computed above, but not yet priced against
+	// delivery cost (free_delivery needs it, and delivery cost is computed next).
+	if coupon != nil {
+		if err := coupon.IsRedeemableAt(now, subtotal, couponCustomerUses); err != nil {
+			return nil, err
+		}
+	}
+
 	deliveryCost := 0.0
 	meetsMin := true
 	missingMin := 0.0
+	var freeShippingThreshold *float64
+	missingForFreeShipping := 0.0
 	if input.FulfillmentType == enums.FulfillmentDelivery && zone != nil {
+		// Delivery cost and the zone's own minimum/free-shipping thresholds are
+		// always evaluated against the ORIGINAL subtotal, never one already reduced
+		// by a coupon — otherwise a coupon could knock an order below the zone's
+		// minimum or accidentally unlock free shipping it hadn't earned.
 		deliveryCost = zone.ShippingCostFor(subtotal)
 		if zone.MinOrderAmount != nil && subtotal < *zone.MinOrderAmount {
 			meetsMin = false
 			missingMin = roundMoney(*zone.MinOrderAmount - subtotal)
 		}
+		if zone.FreeShippingThreshold != nil {
+			t := *zone.FreeShippingThreshold
+			freeShippingThreshold = &t
+			if subtotal < t {
+				missingForFreeShipping = roundMoney(t - subtotal)
+			}
+		}
 	}
 
-	preFeeTotal := roundMoney(subtotal + deliveryCost)
+	// The coupon discount is computed last, against the already-final subtotal and
+	// delivery cost, and is capped (see Coupon.DiscountFor) so it can never exceed
+	// subtotal (protecting the delivery cost from being discounted away by a
+	// percentage/fixed coupon) or exceed the delivery cost itself (for free_delivery).
+	discount := 0.0
+	var appliedCoupon *AppliedCoupon
+	if coupon != nil {
+		discount = coupon.DiscountFor(subtotal, deliveryCost)
+		if discount > 0 {
+			appliedCoupon = &AppliedCoupon{Code: coupon.Code, Label: coupon.Label(), Amount: discount}
+		}
+	}
+
+	preFeeTotal := roundMoney(subtotal + deliveryCost - discount)
 	surchargePct := 0.0
 	paymentFee := 0.0
 	if input.PaymentMethod == enums.PaymentMethodWompi && sf.PaymentMethods.WompiSurchargePercent > 0 {
@@ -237,19 +316,33 @@ func BuildOrderQuote(
 
 	total := roundMoney(preFeeTotal + paymentFee)
 	return &OrderQuote{
-		Items:            items,
-		Subtotal:         subtotal,
-		DeliveryCost:     deliveryCost,
-		PaymentFee:       paymentFee,
-		SurchargePercent: surchargePct,
-		Total:            total,
-		MeetsZoneMinimum: meetsMin,
-		MissingForMin:    missingMin,
+		Items:                  items,
+		Subtotal:               subtotal,
+		DeliveryCost:           deliveryCost,
+		PaymentFee:             paymentFee,
+		SurchargePercent:       surchargePct,
+		Discount:               discount,
+		AppliedCoupon:          appliedCoupon,
+		Total:                  total,
+		MeetsZoneMinimum:       meetsMin,
+		MissingForMin:          missingMin,
+		FreeShippingThreshold:  freeShippingThreshold,
+		MissingForFreeShipping: missingForFreeShipping,
 	}, nil
 }
 
-// ValidateForCreation enforces checkout invariants before persisting an order.
-func ValidateOrderForCreation(input CreateOrderInput, quote *OrderQuote, zone *DeliveryZone, sf StorefrontConfig) error {
+// ValidateOrderForCreation enforces checkout invariants before persisting an order.
+// A store that is closed right now can still take the order, but only as a scheduled
+// order for a future moment inside its business hours; an unscheduled order while
+// closed is rejected outright rather than silently queued for "whenever".
+func ValidateOrderForCreation(
+	input CreateOrderInput,
+	quote *OrderQuote,
+	zone *DeliveryZone,
+	sf StorefrontConfig,
+	now time.Time,
+	timezone string,
+) error {
 	if input.CustomerName == "" || input.CustomerPhone == "" {
 		return ErrCustomerInfoRequired
 	}
@@ -265,6 +358,16 @@ func ValidateOrderForCreation(input CreateOrderInput, quote *OrderQuote, zone *D
 		if input.PaymentProofKey == nil || strings.TrimSpace(*input.PaymentProofKey) == "" {
 			return ErrTransferProofRequired
 		}
+	}
+
+	if input.ScheduledFor != nil {
+		if !sf.FulfillmentModes.ScheduledEnabled {
+			return ErrSchedulingDisabled
+		}
+		return sf.ValidateScheduledFor(*input.ScheduledFor, now, timezone)
+	}
+	if !sf.IsOpenAt(now, timezone) {
+		return ErrStoreClosed
 	}
 	return nil
 }

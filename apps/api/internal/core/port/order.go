@@ -21,6 +21,7 @@ type OrderRepository interface {
 type OrderService interface {
 	QuotePublic(ctx context.Context, storeSlug string, input domain.CreateOrderInput) (*domain.OrderQuote, error)
 	CreatePublic(ctx context.Context, storeSlug string, input domain.CreateOrderInput) (*domain.Order, error)
+	UploadPaymentProof(ctx context.Context, storeSlug string, data []byte) (*domain.UploadedMedia, error)
 	GetPublicByCode(ctx context.Context, publicCode string) (*domain.Order, error)
 	ListByOrg(ctx context.Context, orgID int64, statusFilter string) (domain.Orders, error)
 	UpdateStatus(ctx context.Context, orgID, orderID int64, status string) (*domain.Order, error)

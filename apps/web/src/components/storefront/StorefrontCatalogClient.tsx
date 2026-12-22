@@ -1,35 +1,46 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Minus, Plus, Search, ShoppingBag, Sparkles, X } from "lucide-react";
+import { Minus, Plus, ShoppingBag, X } from "lucide-react";
+import { CartSheet } from "@/components/storefront/CartSheet";
+import { SectionStack } from "@/components/storefront/sections/SectionStack";
+import { SECTION_REGISTRY, type SectionProps } from "@/components/storefront/sections/registry";
 import { resolveStorefrontFonts } from "@/lib/fonts/storefrontFonts";
+import { describeNextOpening, findTodayWeekday, todaysClosingLabel } from "@/lib/storefront/hours";
+import {
+  cheapestVariant,
+  filterProducts,
+  isProductOutOfStock,
+  isVariantOutOfStock,
+} from "@/lib/storefront/catalogFilters";
+import {
+  countSelectedInGroup,
+  modifierGroupHeaderLabel,
+  unmetModifierGroupMessages,
+} from "@/lib/storefront/modifierGroups";
 import { useCartStore, type CartModifier } from "@/store/cartStore";
-import type { Product, ProductCategory, ProductVariant, PublicStorefront } from "@/types/zerebro";
+import { useCartUiStore } from "@/store/cartUiStore";
+import type { DeliveryZone, Product, ProductCategory, PublicStorefront } from "@/types/zerebro";
 
 interface Props {
   store: PublicStorefront;
   categories: ProductCategory[];
   products: Product[];
+  zones: DeliveryZone[];
 }
 
 function formatCOP(val: number): string {
   return `$ ${Math.round(val).toLocaleString("es-CO")}`;
 }
 
-function isOutOfStock(v?: ProductVariant): boolean {
-  if (!v) return true;
-  if (!v.track_inventory) return false;
-  return v.quantity - (v.reserved ?? 0) <= 0;
-}
-
-export default function StorefrontCatalogClient({ store, categories, products }: Props) {
-  const { organization, config, is_open_now } = store;
+export default function StorefrontCatalogClient({ store, categories, products, zones }: Props) {
+  const { organization, config, is_open_now, next_opening_at } = store;
   const slug = organization.slug;
   const { displayFontFamily, bodyFontFamily } = resolveStorefrontFonts(config.typography);
 
   const allItems = useCartStore((s) => s.items);
   const addItem = useCartStore((s) => s.addItem);
+  const openCart = useCartUiStore((s) => s.open);
 
   const storeItems = useMemo(
     () => allItems.filter((i) => i.storeSlug === slug),
@@ -38,6 +49,21 @@ export default function StorefrontCatalogClient({ store, categories, products }:
   const cartCount = storeItems.reduce((acc, i) => acc + i.quantity, 0);
   const cartSubtotal = storeItems.reduce((acc, i) => acc + i.unitPrice * i.quantity, 0);
 
+  const openStatusLabel = useMemo(() => {
+    if (is_open_now) {
+      const closing = todaysClosingLabel(config.business_hours, organization.timezone);
+      return closing ? `Abierto · Cerramos a las ${closing}` : "Abierto";
+    }
+    const reopening = describeNextOpening(next_opening_at, organization.timezone);
+    return reopening ? `Cerrado · Abrimos ${reopening}` : "Cerrado";
+  }, [is_open_now, next_opening_at, config.business_hours, organization.timezone]);
+
+  const todayWeekday = useMemo(
+    () => findTodayWeekday(organization.timezone),
+    [organization.timezone]
+  );
+
+  const [hoursOpen, setHoursOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState<number | "all">("all");
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -45,26 +71,12 @@ export default function StorefrontCatalogClient({ store, categories, products }:
   const [selectedModifiers, setSelectedModifiers] = useState<CartModifier[]>([]);
   const [modalQty, setModalQty] = useState(1);
 
-  const featuredProducts = useMemo(
-    () => products.filter((p) => p.is_featured),
-    [products]
-  );
+  const featuredProducts = useMemo(() => products.filter((p) => p.is_featured), [products]);
 
-  const filteredProducts = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return products.filter((p) => {
-      if (q) {
-        return (
-          p.name.toLowerCase().includes(q) ||
-          (p.description ?? "").toLowerCase().includes(q)
-        );
-      }
-      if (activeCategory !== "all") {
-        return p.category_id === activeCategory;
-      }
-      return true;
-    });
-  }, [products, search, activeCategory]);
+  const filteredProducts = useMemo(
+    () => filterProducts(products, search, activeCategory),
+    [products, search, activeCategory]
+  );
 
   function openProductPicker(p: Product) {
     setSelectedProduct(p);
@@ -80,14 +92,18 @@ export default function StorefrontCatalogClient({ store, categories, products }:
       return;
     }
     const v = p.variants[0];
-    if (!v || !p.id || !v.id || isOutOfStock(v)) return;
+    if (!v || !p.id || !v.id || isVariantOutOfStock(v)) return;
     addItem({
       storeSlug: slug,
       productId: p.id,
       variantId: v.id,
       productName: p.name,
       variantLabel: v.label,
-      unitPrice: v.price,
+      // effective_price (when present) is the server-resolved, promo-adjusted
+      // price. This is display-only: the real charge always comes from the
+      // server's own BuildOrderQuote, which recomputes it from product/variant ids
+      // regardless of what unitPrice the client stored here.
+      unitPrice: v.effective_price ?? v.price,
       quantity: 1,
       modifiers: [],
     });
@@ -106,12 +122,56 @@ export default function StorefrontCatalogClient({ store, categories, products }:
       variantId: v.id,
       productName: selectedProduct.name,
       variantLabel: v.label,
-      unitPrice: v.price + modDelta,
+      // See handleQuickAdd: effective_price is the server-resolved promo price,
+      // display-only.
+      unitPrice: (v.effective_price ?? v.price) + modDelta,
       quantity: modalQty,
       modifiers: selectedModifiers,
     });
     setSelectedProduct(null);
+    // A quick-add from the catalog list stays inline (the customer is still
+    // browsing); this path went through the variant/modifier picker, so opening the
+    // cart confirms what just got added instead of it only being visible in a badge.
+    openCart("items");
   }
+
+  const visibleSections = config.layout.sections.filter(
+    (s) => s.visible && SECTION_REGISTRY[s.id]
+  );
+
+  const sectionProps: Omit<SectionProps, "size" | "isFirstVisible"> = {
+    store,
+    categories,
+    products,
+    featuredProducts,
+    filteredProducts,
+    displayFontFamily,
+    search,
+    setSearch,
+    activeCategory,
+    setActiveCategory,
+    openStatusLabel,
+    hoursOpen,
+    setHoursOpen,
+    todayWeekday,
+    onQuickAdd: handleQuickAdd,
+    onOpenDetail: openProductPicker,
+    isOutOfStock: isProductOutOfStock,
+    cheapestVariant,
+    formatCOP,
+  };
+
+  const modifierIssues = selectedProduct
+    ? unmetModifierGroupMessages(selectedProduct.modifier_groups, selectedModifiers)
+    : [];
+  const selectedModalVariant = selectedProduct
+    ? (selectedProduct.variants.find((v) => v.id === selectedVariantId) ?? selectedProduct.variants[0])
+    : undefined;
+  const modalTotal = selectedModalVariant
+    ? ((selectedModalVariant.effective_price ?? selectedModalVariant.price) +
+        selectedModifiers.reduce((acc, m) => acc + m.price_delta, 0)) *
+      modalQty
+    : 0;
 
   return (
     <div
@@ -135,25 +195,39 @@ export default function StorefrontCatalogClient({ store, categories, products }:
         style={{ backgroundColor: "var(--store-primary)" }}
       >
         <div className="flex items-center gap-2.5">
+          {organization.logo_url && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={organization.logo_url}
+              alt={organization.name}
+              className="h-8 w-8 rounded-full object-cover"
+            />
+          )}
           <span
             className="text-base font-bold uppercase tracking-wide"
             style={{ color: "var(--store-accent)", fontFamily: displayFontFamily }}
           >
             {organization.name}
           </span>
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+          <button
+            type="button"
+            onClick={() => {
+              setHoursOpen(true);
+              document.getElementById("horarios-tienda")?.scrollIntoView({ behavior: "smooth" });
+            }}
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold cursor-pointer ${
               is_open_now ? "bg-emerald-950/15 text-emerald-950" : "bg-red-950/15 text-red-950"
             }`}
           >
-            {is_open_now ? "Abierto" : "Cerrado"}
-          </span>
+            {openStatusLabel}
+          </button>
         </div>
 
-        <Link
-          href={`/store/${slug}/checkout`}
-          className="relative inline-flex items-center justify-center rounded-full p-2 transition hover:opacity-80"
-          aria-label="Ir al pedido"
+        <button
+          type="button"
+          onClick={() => openCart("items")}
+          className="relative inline-flex items-center justify-center rounded-full p-2 transition hover:opacity-80 cursor-pointer"
+          aria-label="Ver tu pedido"
         >
           <ShoppingBag className="h-5 w-5" style={{ color: "var(--store-accent)" }} />
           {cartCount > 0 && (
@@ -164,247 +238,35 @@ export default function StorefrontCatalogClient({ store, categories, products }:
               {cartCount}
             </span>
           )}
-        </Link>
+        </button>
       </header>
 
-      {/* Hero + Live Search */}
-      <section
-        className="px-5 pt-3 pb-12 text-center"
-        style={{ backgroundColor: "var(--store-primary)" }}
-      >
-        <p className="text-[11px] font-semibold uppercase tracking-widest opacity-80">
-          {config.hero.kicker}
-        </p>
-        <h1
-          className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight"
-          style={{ color: "var(--store-accent)", fontFamily: displayFontFamily }}
-        >
-          {config.hero.headline}
-        </h1>
-        <p className="mt-1.5 text-sm opacity-90">{config.hero.subheadline}</p>
-
-        <div className="mx-auto mt-5 max-w-md relative">
-          <Search className="h-4 w-4 absolute left-4 top-1/2 -translate-y-1/2 text-neutral-400" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="¿Qué se te antoja hoy?"
-            className="w-full rounded-full bg-white pl-10 pr-10 py-3 text-sm text-neutral-800 shadow-sm outline-none"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
+      {/* Closed Store Notice */}
+      {!is_open_now && (
+        <div className="px-5 py-2.5 text-center text-xs font-medium bg-amber-50 text-amber-900">
+          {config.fulfillment_modes.scheduled_enabled ? (
+            <>
+              Cerrado en este momento
+              {describeNextOpening(next_opening_at, organization.timezone) &&
+                ` · Abrimos ${describeNextOpening(next_opening_at, organization.timezone)}`}
+              . Puedes armar tu pedido y programarlo para cuando abramos.
+            </>
+          ) : (
+            <>Cerrado en este momento. Puedes ver el catálogo y volver cuando abramos.</>
           )}
         </div>
-      </section>
-
-      {config.hero.divider_style === "wave" && (
-        <svg viewBox="0 0 1440 80" className="-mt-7 block w-full" preserveAspectRatio="none">
-          <path
-            d="M0,40 C360,90 1080,-10 1440,45 L1440,80 L0,80 Z"
-            fill={config.colors.bg}
-          />
-        </svg>
       )}
 
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-4 space-y-8">
-        {/* Favorites Strip */}
-        {!search && featuredProducts.length > 0 && (
-          <section>
-            <div className="flex items-center gap-1.5 mb-3">
-              <Sparkles className="h-4 w-4" style={{ color: "var(--store-accent)" }} />
-              <h2 className="text-lg font-bold" style={{ fontFamily: displayFontFamily }}>
-                Los favoritos de la casa
-              </h2>
-            </div>
-            <div className="flex gap-3.5 overflow-x-auto pb-2">
-              {featuredProducts.map((p) => {
-                const base = p.variants[0];
-                const soldOut = isOutOfStock(base);
-                return (
-                  <div
-                    key={p.id}
-                    className="w-52 shrink-0 rounded-2xl p-3.5 flex flex-col justify-between shadow-xs"
-                    style={{ backgroundColor: "var(--store-surface)" }}
-                  >
-                    <div>
-                      {p.image_url && (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={p.image_url}
-                          alt={p.name}
-                          className="mb-2.5 h-28 w-full rounded-xl object-cover"
-                        />
-                      )}
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="text-sm font-bold leading-snug" style={{ fontFamily: displayFontFamily }}>
-                          {p.name}
-                        </h3>
-                        {!soldOut && (
-                          <button
-                            type="button"
-                            onClick={() => handleQuickAdd(p)}
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white shadow-xs cursor-pointer"
-                            style={{ backgroundColor: "var(--store-accent)" }}
-                          >
-                            <Plus className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                      {p.description && (
-                        <p className="mt-1 text-xs opacity-70 line-clamp-2">{p.description}</p>
-                      )}
-                    </div>
-                    <p
-                      className="mt-3 text-sm font-bold"
-                      style={{ color: "var(--store-accent)" }}
-                    >
-                      {base ? formatCOP(base.price) : ""}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
+      {/* Sections, in the order (and visibility/size) configured by the dashboard */}
+      <SectionStack sections={visibleSections} sectionProps={sectionProps} />
 
-        {/* Sticky Category Pills */}
-        {!search && categories.length > 0 && (
-          <nav
-            aria-label="Categorías"
-            className="sticky top-14 z-20 -mx-4 px-4 py-2.5 flex gap-2 overflow-x-auto"
-            style={{ backgroundColor: "var(--store-bg)" }}
-          >
-            <button
-              type="button"
-              onClick={() => setActiveCategory("all")}
-              className="shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold border transition cursor-pointer"
-              style={
-                activeCategory === "all"
-                  ? {
-                      backgroundColor: "var(--store-accent)",
-                      color: "#fff",
-                      borderColor: "var(--store-accent)",
-                    }
-                  : { borderColor: "rgba(0,0,0,0.14)" }
-              }
-            >
-              Todos
-            </button>
-            {categories.map((c) => {
-              const active = activeCategory === c.id;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setActiveCategory(c.id ?? "all")}
-                  className="shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold border transition cursor-pointer"
-                  style={
-                    active
-                      ? {
-                          backgroundColor: "var(--store-accent)",
-                          color: "#fff",
-                          borderColor: "var(--store-accent)",
-                        }
-                      : { borderColor: "rgba(0,0,0,0.14)" }
-                  }
-                >
-                  {c.name}
-                </button>
-              );
-            })}
-          </nav>
-        )}
-
-        {/* Catalog List */}
-        <section className="space-y-1 divide-y divide-dashed divide-black/15">
-          {filteredProducts.length === 0 ? (
-            <div className="py-12 text-center text-sm opacity-70">
-              No encontramos productos disponibles en este momento.
-            </div>
-          ) : (
-            filteredProducts.map((p) => {
-              const base = p.variants[0];
-              const soldOut = isOutOfStock(base);
-              return (
-                <div
-                  key={p.id}
-                  className="py-4 flex items-center justify-between gap-4"
-                >
-                  {p.image_url && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={p.image_url}
-                      alt={p.name}
-                      className="h-20 w-20 shrink-0 rounded-xl object-cover"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-base font-bold" style={{ fontFamily: displayFontFamily }}>
-                        {p.name}
-                      </h3>
-                      {soldOut && (
-                        <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase text-white">
-                          Agotado
-                        </span>
-                      )}
-                      {p.product_type === "digital" && (
-                        <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
-                          Digital
-                        </span>
-                      )}
-                    </div>
-                    {p.description && (
-                      <p className="mt-1 text-xs sm:text-sm opacity-75 line-clamp-2">
-                        {p.description}
-                      </p>
-                    )}
-                    <div className="mt-2 flex items-center gap-2">
-                      <span
-                        className="text-sm font-bold"
-                        style={{ color: "var(--store-accent)" }}
-                      >
-                        {base ? formatCOP(base.price) : ""}
-                      </span>
-                      {p.variants.length > 1 && (
-                        <span className="text-[11px] opacity-60">
-                          · {p.variants.length} opciones
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {!soldOut && (
-                    <button
-                      type="button"
-                      onClick={() => handleQuickAdd(p)}
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white shadow-sm transition hover:scale-105 cursor-pointer"
-                      style={{ backgroundColor: "var(--store-accent)" }}
-                      aria-label={`Agregar ${p.name}`}
-                    >
-                      <Plus className="h-5 w-5" />
-                    </button>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </section>
-      </div>
-
-      {/* Sticky Bottom Cart Bar */}
+      {/* Sticky Bottom Cart Bar: opens the sheet in place, no page navigation */}
       {cartCount > 0 && (
         <div className="fixed bottom-4 inset-x-0 z-30 px-4">
-          <Link
-            href={`/store/${slug}/checkout`}
-            className="mx-auto max-w-xl flex items-center justify-between rounded-full px-6 py-3.5 text-sm font-bold text-white shadow-lg transition hover:opacity-95"
+          <button
+            type="button"
+            onClick={() => openCart("items")}
+            className="mx-auto flex w-full max-w-xl cursor-pointer items-center justify-between rounded-full px-6 py-3.5 text-sm font-bold text-white shadow-lg transition hover:opacity-95"
             style={{ backgroundColor: "var(--store-accent)" }}
           >
             <span className="inline-flex items-center gap-2">
@@ -412,7 +274,7 @@ export default function StorefrontCatalogClient({ store, categories, products }:
               Ver pedido ({cartCount})
             </span>
             <span>{formatCOP(cartSubtotal)}</span>
-          </Link>
+          </button>
         </div>
       )}
 
@@ -466,90 +328,111 @@ export default function StorefrontCatalogClient({ store, categories, products }:
                       />
                       {v.label}
                     </span>
-                    <span className="font-semibold">{formatCOP(v.price)}</span>
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      {v.effective_price !== undefined && (
+                        <span className="text-xs font-normal opacity-50 line-through">
+                          {formatCOP(v.price)}
+                        </span>
+                      )}
+                      {formatCOP(v.effective_price ?? v.price)}
+                    </span>
                   </label>
                 ))}
               </div>
             )}
 
-            {selectedProduct.modifier_groups.map((g) => (
-              <div key={g.id} className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                  {g.name} {g.is_required ? "(Obligatorio)" : "(Opcional)"}
-                </p>
-                {g.modifiers.map((m) => {
-                  const checked = selectedModifiers.some((sm) => sm.name === m.name);
-                  return (
-                    <label
-                      key={m.id}
-                      className="flex items-center justify-between rounded-xl border p-2.5 text-sm cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedModifiers((prev) => [
-                                ...prev,
-                                {
-                                  modifier_id: m.id,
-                                  group_name: g.name,
-                                  name: m.name,
-                                  price_delta: m.price_delta,
-                                },
-                              ]);
-                            } else {
-                              setSelectedModifiers((prev) =>
-                                prev.filter((sm) => sm.name !== m.name)
-                              );
-                            }
-                          }}
-                        />
-                        {m.name}
-                      </span>
-                      {m.price_delta > 0 && (
-                        <span className="text-xs font-medium text-neutral-600">
-                          +{formatCOP(m.price_delta)}
+            {selectedProduct.modifier_groups.map((g) => {
+              const exclusive = g.max_select === 1;
+              const selectedCount = countSelectedInGroup(g, selectedModifiers);
+              const atMax = selectedCount >= g.max_select;
+              return (
+                <div key={g.id} className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                    {modifierGroupHeaderLabel(g)}
+                  </p>
+                  {g.modifiers.map((m) => {
+                    const checked = selectedModifiers.some((sm) => sm.modifier_id === m.id);
+                    const disabled = !checked && !exclusive && atMax;
+                    return (
+                      <label
+                        key={m.id}
+                        className={`flex items-center justify-between rounded-xl border p-2.5 text-sm ${
+                          disabled ? "opacity-40 cursor-not-allowed" : "cursor-pointer"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <input
+                            type={exclusive ? "radio" : "checkbox"}
+                            name={exclusive ? `modifier-group-${g.id}` : undefined}
+                            checked={checked}
+                            disabled={disabled}
+                            onChange={(e) => {
+                              const selection: CartModifier = {
+                                modifier_id: m.id,
+                                group_name: g.name,
+                                name: m.name,
+                                price_delta: m.price_delta,
+                              };
+                              if (exclusive) {
+                                setSelectedModifiers((prev) => [
+                                  ...prev.filter((sm) => !g.modifiers.some((gm) => gm.id === sm.modifier_id)),
+                                  selection,
+                                ]);
+                              } else if (e.target.checked) {
+                                setSelectedModifiers((prev) => [...prev, selection]);
+                              } else {
+                                setSelectedModifiers((prev) => prev.filter((sm) => sm.modifier_id !== m.id));
+                              }
+                            }}
+                          />
+                          {m.name}
                         </span>
-                      )}
-                    </label>
-                  );
-                })}
-              </div>
-            ))}
+                        {m.price_delta > 0 && (
+                          <span className="text-xs font-medium text-neutral-600">
+                            +{formatCOP(m.price_delta)}
+                          </span>
+                        )}
+                      </label>
+                    );
+                  })}
+                  {!exclusive && atMax && (
+                    <p className="text-[11px] text-neutral-500">Máximo {g.max_select} opciones</p>
+                  )}
+                </div>
+              );
+            })}
 
-            <div className="flex items-center justify-between gap-3 pt-2">
-              <div className="flex items-center gap-3 rounded-full border px-3 py-1.5">
+            <div className="space-y-2 pt-2">
+              {modifierIssues.length > 0 && (
+                <p className="text-xs text-red-600 text-center">{modifierIssues[0]}</p>
+              )}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 rounded-full border px-3 py-1.5">
+                  <button type="button" onClick={() => setModalQty((q) => Math.max(1, q - 1))} className="cursor-pointer">
+                    <Minus className="h-4 w-4" />
+                  </button>
+                  <span className="text-sm font-bold w-5 text-center">{modalQty}</span>
+                  <button type="button" onClick={() => setModalQty((q) => q + 1)} className="cursor-pointer">
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setModalQty((q) => Math.max(1, q - 1))}
-                  className="cursor-pointer"
+                  onClick={confirmModalAdd}
+                  disabled={modifierIssues.length > 0}
+                  className="flex-1 rounded-full py-3 text-sm font-bold text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  style={{ backgroundColor: "var(--store-accent)" }}
                 >
-                  <Minus className="h-4 w-4" />
-                </button>
-                <span className="text-sm font-bold w-5 text-center">{modalQty}</span>
-                <button
-                  type="button"
-                  onClick={() => setModalQty((q) => q + 1)}
-                  className="cursor-pointer"
-                >
-                  <Plus className="h-4 w-4" />
+                  Agregar al pedido · {formatCOP(modalTotal)}
                 </button>
               </div>
-
-              <button
-                type="button"
-                onClick={confirmModalAdd}
-                className="flex-1 rounded-full py-3 text-sm font-bold text-white cursor-pointer"
-                style={{ backgroundColor: "var(--store-accent)" }}
-              >
-                Agregar al pedido
-              </button>
             </div>
           </div>
         </div>
       )}
+
+      <CartSheet slug={slug} store={store} zones={zones} />
     </div>
   );
 }

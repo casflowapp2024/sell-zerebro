@@ -8,6 +8,7 @@ import (
 	"zerebro/internal/adapter/config"
 	httphandler "zerebro/internal/adapter/handler/http"
 	whatsappadapter "zerebro/internal/adapter/messaging/whatsapp"
+	"zerebro/internal/adapter/sheets"
 	"zerebro/internal/adapter/storage/postgres"
 	"zerebro/internal/adapter/storage/postgres/repository"
 	"zerebro/internal/adapter/storage/postgres/transaction"
@@ -31,6 +32,7 @@ func Build(ctx context.Context, cfg *config.Configuration) *App {
 
 	txManager := transaction.NewTransactionManager(db)
 	storage := s3.New(&cfg.Storage)
+	sheetFetcher := sheets.New()
 
 	// Auth crypto adapters
 	hasher := authadapter.NewArgon2Hasher()
@@ -42,6 +44,7 @@ func Build(ctx context.Context, cfg *config.Configuration) *App {
 	storefrontRepo := repository.NewStorefrontRepository(db)
 	catalogRepo := repository.NewCatalogRepository(db)
 	deliveryZoneRepo := repository.NewDeliveryZoneRepository(db)
+	couponRepo := repository.NewCouponRepository(db)
 	orderRepo := repository.NewOrderRepository(db)
 	waRepo := repository.NewWhatsAppRepository(db)
 	waGateway := whatsappadapter.NewMetaCloudClient()
@@ -49,11 +52,12 @@ func Build(ctx context.Context, cfg *config.Configuration) *App {
 
 	// Services
 	authSvc := service.NewAuthService(authRepo, hasher, tokenIssuer, cfg.Auth.RefreshTTL)
-	orgSvc := service.NewOrganizationService(orgRepo, authRepo, storefrontRepo, txManager)
-	storefrontSvc := service.NewStorefrontService(storefrontRepo, orgRepo, cfg.App.RootDomain)
-	catalogSvc := service.NewCatalogService(catalogRepo, orgRepo, storage, txManager)
+	orgSvc := service.NewOrganizationService(orgRepo, authRepo, storefrontRepo, storage, txManager)
+	storefrontSvc := service.NewStorefrontService(storefrontRepo, orgRepo, storage, cfg.App.RootDomain)
+	catalogSvc := service.NewCatalogService(catalogRepo, orgRepo, storefrontRepo, storage, sheetFetcher, txManager)
 	deliveryZoneSvc := service.NewDeliveryZoneService(deliveryZoneRepo, orgRepo, txManager)
-	orderSvc := service.NewOrderService(orderRepo, orgRepo, storefrontRepo, catalogRepo, deliveryZoneRepo, txManager)
+	couponSvc := service.NewCouponService(couponRepo)
+	orderSvc := service.NewOrderService(orderRepo, orgRepo, storefrontRepo, catalogRepo, deliveryZoneRepo, couponRepo, storage, txManager)
 	waSvc := service.NewWhatsAppService(waRepo, orgRepo, storefrontRepo, waGateway, aiAgent, cfg.App.RootDomain)
 
 	// Middlewares & HTTP Handlers
@@ -66,6 +70,7 @@ func Build(ctx context.Context, cfg *config.Configuration) *App {
 		Storefront:   httphandler.NewStorefrontHandler(storefrontSvc),
 		Catalog:      httphandler.NewCatalogHandler(catalogSvc),
 		DeliveryZone: httphandler.NewDeliveryZoneHandler(deliveryZoneSvc),
+		Coupon:       httphandler.NewCouponHandler(couponSvc),
 		Order:        httphandler.NewOrderHandler(orderSvc),
 		WhatsApp:     httphandler.NewWhatsAppHandler(waSvc),
 	}

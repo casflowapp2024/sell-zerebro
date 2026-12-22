@@ -43,6 +43,11 @@ type variantDTO struct {
 	Reserved          int               `json:"reserved,omitempty"`
 	LowStockThreshold int               `json:"low_stock_threshold"`
 	TrackInventory    bool              `json:"track_inventory"`
+	// Public-read-only, never accepted on write: the price after the product's
+	// active promotion and its badge label, both resolved server-side so the
+	// storefront never computes a discount on its own.
+	EffectivePrice *float64 `json:"effective_price,omitempty"`
+	PromoLabel     string   `json:"promo_label,omitempty"`
 }
 
 type modifierDTO struct {
@@ -62,25 +67,25 @@ type modifierGroupDTO struct {
 }
 
 type productDTO struct {
-	ID               int64                   `json:"id,omitempty"`
-	CategoryID       *int64                  `json:"category_id,omitempty"`
-	CategoryName     string                  `json:"category_name,omitempty"`
-	Slug             string                  `json:"slug,omitempty"`
-	Name             string                  `json:"name" binding:"required,min=1,max=180"`
-	Description      *string                 `json:"description,omitempty"`
-	ImageKey         *string                 `json:"image_key,omitempty"`
-	ImageURL         *string                 `json:"image_url,omitempty"`
-	ProductType      string                  `json:"product_type"`
-	DigitalAsset     domain.DigitalAsset     `json:"digital_asset"`
-	IsActive         bool                    `json:"is_active"`
-	IsFeatured       bool                    `json:"is_featured"`
-	IsSplittable     bool                    `json:"is_splittable"`
-	Tags             []string                `json:"tags"`
-	Promotion        domain.ProductPromotion `json:"promotion"`
-	Position         int                     `json:"position"`
-	Variants         []variantDTO            `json:"variants" binding:"required,min=1"`
-	ModifierGroups   []modifierGroupDTO      `json:"modifier_groups"`
-	CreatedAt        *time.Time              `json:"created_at,omitempty"`
+	ID             int64                   `json:"id,omitempty"`
+	CategoryID     *int64                  `json:"category_id,omitempty"`
+	CategoryName   string                  `json:"category_name,omitempty"`
+	Slug           string                  `json:"slug,omitempty"`
+	Name           string                  `json:"name" binding:"required,min=1,max=180"`
+	Description    *string                 `json:"description,omitempty"`
+	ImageKey       *string                 `json:"image_key,omitempty"`
+	ImageURL       *string                 `json:"image_url,omitempty"`
+	ProductType    string                  `json:"product_type"`
+	DigitalAsset   domain.DigitalAsset     `json:"digital_asset"`
+	IsActive       bool                    `json:"is_active"`
+	IsFeatured     bool                    `json:"is_featured"`
+	IsSplittable   bool                    `json:"is_splittable"`
+	Tags           []string                `json:"tags"`
+	Promotion      domain.ProductPromotion `json:"promotion"`
+	Position       int                     `json:"position"`
+	Variants       []variantDTO            `json:"variants" binding:"required,min=1"`
+	ModifierGroups []modifierGroupDTO      `json:"modifier_groups"`
+	CreatedAt      *time.Time              `json:"created_at,omitempty"`
 }
 
 type uploadedMediaDTO struct {
@@ -410,6 +415,8 @@ func toProductDTO(p *domain.Product) productDTO {
 			Reserved:          v.Stock.Reserved,
 			LowStockThreshold: v.Stock.LowStockThreshold,
 			TrackInventory:    v.Stock.TrackInventory,
+			EffectivePrice:    v.ResolvedEffectivePrice,
+			PromoLabel:        v.ResolvedPromoLabel,
 		}
 	}
 
@@ -456,4 +463,96 @@ func toProductDTO(p *domain.Product) productDTO {
 		ModifierGroups: groups,
 		CreatedAt:      &t,
 	}
+}
+
+// ======================== Google Sheets Links ========================
+
+type previewSheetRequest struct {
+	SheetURL string `json:"sheet_url" binding:"required"`
+}
+
+type saveSheetLinkRequest struct {
+	Entity   string `json:"entity" binding:"required"`
+	SheetURL string `json:"sheet_url" binding:"required"`
+}
+
+type sheetLinkDTO struct {
+	Entity       string     `json:"entity"`
+	SheetURL     string     `json:"sheet_url"`
+	LastSyncedAt *time.Time `json:"last_synced_at,omitempty"`
+	LastRowCount *int       `json:"last_row_count,omitempty"`
+	LastError    *string    `json:"last_error,omitempty"`
+}
+
+func toSheetLinkDTO(l *domain.CatalogSheetLink) sheetLinkDTO {
+	return sheetLinkDTO{
+		Entity:       l.Entity,
+		SheetURL:     l.SheetURL,
+		LastSyncedAt: l.LastSyncedAt,
+		LastRowCount: l.LastRowCount,
+		LastError:    l.LastError,
+	}
+}
+
+// PreviewSheet returns a sheet's rows unparsed: the dashboard runs them through the
+// same parseProductRows/parseCategoryRows/parseZoneRows it already uses for an
+// uploaded file, so the backend never duplicates that validation.
+func (h *CatalogHandler) PreviewSheet(c *gin.Context) {
+	var req previewSheetRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		handleError(c, domain.ErrBadInput)
+		return
+	}
+	rows, err := h.svc.PreviewSheet(c.Request.Context(), req.SheetURL)
+	if err != nil {
+		handleError(c, err)
+		return
+	}
+	rowCount := len(rows)
+	if rowCount > 0 {
+		rowCount-- // header row isn't a data row
+	}
+	handleSuccess(c, http.StatusOK, gin.H{"rows": rows, "row_count": rowCount})
+}
+
+// SaveSheetLink both remembers a sheet's link and re-syncs it; "Volver a sincronizar"
+// calls this same endpoint again with the already-known URL. A failed sync still
+// returns 200 with the link's last_error populated, because saving the attempt (so
+// the owner can see why it failed) is itself a success.
+func (h *CatalogHandler) SaveSheetLink(c *gin.Context) {
+	var req saveSheetLinkRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		handleError(c, domain.ErrBadInput)
+		return
+	}
+	orgID := c.GetInt64(enums.ContextKeyOrgID)
+	link, err := h.svc.SaveSheetLink(c.Request.Context(), orgID, req.Entity, req.SheetURL)
+	if err != nil {
+		handleError(c, err)
+		return
+	}
+	handleSuccess(c, http.StatusOK, toSheetLinkDTO(link))
+}
+
+func (h *CatalogHandler) ListSheetLinks(c *gin.Context) {
+	orgID := c.GetInt64(enums.ContextKeyOrgID)
+	links, err := h.svc.ListSheetLinks(c.Request.Context(), orgID)
+	if err != nil {
+		handleError(c, err)
+		return
+	}
+	out := make([]sheetLinkDTO, len(links))
+	for i := range links {
+		out[i] = toSheetLinkDTO(&links[i])
+	}
+	handleSuccess(c, http.StatusOK, out)
+}
+
+func (h *CatalogHandler) DeleteSheetLink(c *gin.Context) {
+	orgID := c.GetInt64(enums.ContextKeyOrgID)
+	if err := h.svc.DeleteSheetLink(c.Request.Context(), orgID, c.Param("entity")); err != nil {
+		handleError(c, err)
+		return
+	}
+	handleSuccess(c, http.StatusOK, gin.H{"deleted": true})
 }

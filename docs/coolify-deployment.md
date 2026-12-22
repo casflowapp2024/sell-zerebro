@@ -65,6 +65,16 @@ BUCKET_SECRET_ACCESS_KEY=<tu-secret-key>
 BUCKET_PUBLIC_URL=https://cdn.zerebro.app
 ```
 
+**Regla de ciclo de vida para comprobantes huérfanos.** El endpoint público de carga de
+comprobantes de pago (`POST /public/stores/:slug/payment-proof`) sube la imagen antes de que
+exista el pedido, para que el comprador pueda confirmar que su comprobante se recibió antes de
+enviar el formulario. Si abandona el checkout después de subir la imagen, esa clave queda en el
+bucket sin ningún pedido que la referencie, y el sistema no tiene un ejecutor de trabajos
+programados que la limpie. En el panel de Cloudflare R2, configura una regla de ciclo de vida
+sobre el prefijo `orgs/*/payment-proofs/` que elimine objetos con más de 30 días de antigüedad.
+Un comprobante que sí quedó adjunto a un pedido ya fue leído por el comercio mucho antes de ese
+plazo, así que la regla solo afecta a los huérfanos reales.
+
 ### `sell-zerebro-web`
 > **Importante:** Marca `API_URL`, `NEXT_PUBLIC_ROOT_DOMAIN` y `NEXT_PUBLIC_API_URL` como **Available at Buildtime** en Coolify porque Next.js evalúa `next.config.ts` (`rewrites`) durante `next build`.
 

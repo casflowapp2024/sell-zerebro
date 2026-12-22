@@ -37,3 +37,6 @@ apps/agent/app/data/
 
 # Logs
 *.log
+
+# Feature plan docs (work in progress, not published to the repo)
+docs/plan-*.md

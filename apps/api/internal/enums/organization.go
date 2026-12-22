@@ -39,6 +39,18 @@ const (
 	DefaultBodyFont    = "Figtree"
 
 	MaxWompiSurchargePercent = 25.0
+
+	LayoutSectionHero       = "hero"
+	LayoutSectionSearch     = "search"
+	LayoutSectionFeatured   = "featured"
+	LayoutSectionCategories = "categories"
+	LayoutSectionCatalog    = "catalog"
+	LayoutSectionHours      = "hours"
+	LayoutSectionSocial     = "social"
+
+	LayoutSizeCompact = "compact"
+	LayoutSizeNormal  = "normal"
+	LayoutSizeLarge   = "large"
 )
 
 var ValidBusinessCategories = map[string]struct{}{
@@ -64,6 +76,54 @@ var ValidThemePresets = map[string]struct{}{
 var ValidHeroDividers = map[string]struct{}{
 	HeroDividerWave: {},
 	HeroDividerNone: {},
+}
+
+// DefaultLayoutOrder is the exact order the storefront renders today. It is the single
+// source of truth for which section IDs exist, their default order, and — paired with
+// LayoutSectionAllowedSizes — which sizes each one supports. domain.Normalize appends
+// any ID here missing from a saved layout, so a newly introduced section (e.g. a future
+// "promos") rolls out to existing stores automatically, with no migration needed.
+var DefaultLayoutOrder = []string{
+	LayoutSectionHero,
+	LayoutSectionSearch,
+	LayoutSectionFeatured,
+	LayoutSectionCategories,
+	LayoutSectionCatalog,
+	LayoutSectionHours,
+	LayoutSectionSocial,
+}
+
+var ValidLayoutSectionIDs = map[string]struct{}{
+	LayoutSectionHero:       {},
+	LayoutSectionSearch:     {},
+	LayoutSectionFeatured:   {},
+	LayoutSectionCategories: {},
+	LayoutSectionCatalog:    {},
+	LayoutSectionHours:      {},
+	LayoutSectionSocial:     {},
+}
+
+var ValidLayoutSizes = map[string]struct{}{
+	LayoutSizeCompact: {},
+	LayoutSizeNormal:  {},
+	LayoutSizeLarge:   {},
+}
+
+// LayoutSectionAllowedSizes lists, per section, which sizes it accepts. A section
+// absent here (none currently) would be treated as "normal only" by Validate.
+var LayoutSectionAllowedSizes = map[string]map[string]struct{}{
+	LayoutSectionHero:       {LayoutSizeCompact: {}, LayoutSizeNormal: {}, LayoutSizeLarge: {}},
+	LayoutSectionSearch:     {LayoutSizeNormal: {}},
+	LayoutSectionFeatured:   {LayoutSizeCompact: {}, LayoutSizeNormal: {}, LayoutSizeLarge: {}},
+	LayoutSectionCategories: {LayoutSizeNormal: {}},
+	LayoutSectionCatalog:    {LayoutSizeCompact: {}, LayoutSizeNormal: {}, LayoutSizeLarge: {}},
+	LayoutSectionHours:      {LayoutSizeNormal: {}},
+	LayoutSectionSocial:     {LayoutSizeNormal: {}},
+}
+
+// NonHideableLayoutSections cannot be turned off: a store with no catalog is not a store.
+var NonHideableLayoutSections = map[string]struct{}{
+	LayoutSectionCatalog: {},
 }
 
 var ReservedSlugs = map[string]struct{}{

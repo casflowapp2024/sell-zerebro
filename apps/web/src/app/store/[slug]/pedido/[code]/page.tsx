@@ -12,6 +12,7 @@ interface PublicOrder {
   status: string;
   payment_method: string;
   payment_status: string;
+  payment_proof_key?: string | null;
   fulfillment_type: string;
   delivery_zone_name?: string | null;
   delivery_address?: string | null;
@@ -97,6 +98,12 @@ export default function OrderTrackingPage() {
             <Clock className="h-3.5 w-3.5" />
             Estado actual: {STATUS_LABELS[order.status] ?? order.status}
           </div>
+          {order.payment_method === "transfer" && order.payment_proof_key && (
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-4 py-1.5 text-xs font-semibold text-emerald-800">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Comprobante de pago recibido
+            </div>
+          )}
         </div>
 
         <div className="border-t border-b border-[var(--border)] py-4 space-y-2 text-sm">
