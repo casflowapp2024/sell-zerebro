@@ -31,9 +31,12 @@ func New(cfg *config.Storage) *Client {
 		return &Client{}
 	}
 
+	endpoint := strings.TrimRight(strings.TrimSpace(cfg.Endpoint), "/")
+	endpoint = strings.TrimSuffix(endpoint, "/"+cfg.Bucket)
+
 	sess, err := session.NewSession(&aws.Config{
 		Region:           aws.String(cfg.Region),
-		Endpoint:         aws.String(cfg.Endpoint),
+		Endpoint:         aws.String(endpoint),
 		S3ForcePathStyle: aws.Bool(true),
 		Credentials:      credentials.NewStaticCredentials(cfg.AccessKey, cfg.SecretKey, ""),
 	})
@@ -42,7 +45,7 @@ func New(cfg *config.Storage) *Client {
 		return &Client{}
 	}
 
-	slog.Info("S3 storage initialized", "bucket", cfg.Bucket, "endpoint", cfg.Endpoint)
+	slog.Info("S3 storage initialized", "bucket", cfg.Bucket, "endpoint", endpoint)
 	return &Client{
 		svc:       s3.New(sess),
 		bucket:    cfg.Bucket,
@@ -59,10 +62,11 @@ func (c *Client) PutObject(ctx context.Context, key, contentType string, data []
 		return domain.ErrStorageNotConfigured
 	}
 	_, err := c.svc.PutObjectWithContext(ctx, &s3.PutObjectInput{
-		Bucket:      aws.String(c.bucket),
-		Key:         aws.String(key),
-		Body:        bytes.NewReader(data),
-		ContentType: aws.String(contentType),
+		Bucket:       aws.String(c.bucket),
+		Key:          aws.String(key),
+		Body:         bytes.NewReader(data),
+		ContentType:  aws.String(contentType),
+		CacheControl: aws.String(enums.ImageCacheControlImmutable),
 	})
 	if err != nil {
 		return fmt.Errorf("s3: put object failed: %w", err)

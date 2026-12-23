@@ -237,14 +237,24 @@ func (s *OrderService) UpdateStatus(ctx context.Context, orgID, orderID int64, s
 	if err := domain.ValidateOrderStatus(status); err != nil {
 		return nil, err
 	}
-	return s.orderRepo.UpdateStatus(ctx, orgID, orderID, status)
+	updated, err := s.orderRepo.UpdateStatus(ctx, orgID, orderID, status)
+	if err != nil {
+		return nil, err
+	}
+	s.resolvePaymentProofURL(updated)
+	return updated, nil
 }
 
 func (s *OrderService) UpdatePaymentStatus(ctx context.Context, orgID, orderID int64, paymentStatus string) (*domain.Order, error) {
 	if err := domain.ValidatePaymentStatus(paymentStatus); err != nil {
 		return nil, err
 	}
-	return s.orderRepo.UpdatePaymentStatus(ctx, orgID, orderID, paymentStatus)
+	updated, err := s.orderRepo.UpdatePaymentStatus(ctx, orgID, orderID, paymentStatus)
+	if err != nil {
+		return nil, err
+	}
+	s.resolvePaymentProofURL(updated)
+	return updated, nil
 }
 
 func (s *OrderService) loadPricingContext(

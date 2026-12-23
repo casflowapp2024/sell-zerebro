@@ -221,6 +221,10 @@ export default function StorefrontDesignerPage() {
                 const updated = await orgApi.update(params.orgId, { logo_key: result.image_key });
                 setCurrentOrg(updated);
               }}
+              onRemove={async () => {
+                const updated = await orgApi.update(params.orgId, { logo_key: "" });
+                setCurrentOrg(updated);
+              }}
             />
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
@@ -433,6 +437,16 @@ export default function StorefrontDesignerPage() {
                       ...draft.hero,
                       banner_key: result.image_key,
                       banner_url: result.image_url,
+                    },
+                  })
+                }
+                onRemove={() =>
+                  setDraft({
+                    ...draft,
+                    hero: {
+                      ...draft.hero,
+                      banner_key: "",
+                      banner_url: "",
                     },
                   })
                 }

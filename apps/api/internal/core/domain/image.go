@@ -41,6 +41,11 @@ func PrepareImageUpload(orgID int64, data []byte, kind string) (key string, cont
 	if _, err := rand.Read(buf); err != nil {
 		return "", "", err
 	}
-	key = fmt.Sprintf("%s/%d/%s/%s%s", enums.ImageKeyPrefix, orgID, cfg.Subdir, hex.EncodeToString(buf), ext)
+	token := hex.EncodeToString(buf)
+	if cfg.TopLevelPrefix {
+		key = fmt.Sprintf("%s/%d/%s%s", cfg.Subdir, orgID, token, ext)
+	} else {
+		key = fmt.Sprintf("%s/%d/%s/%s%s", enums.ImageKeyPrefix, orgID, cfg.Subdir, token, ext)
+	}
 	return key, contentType, nil
 }

@@ -65,7 +65,7 @@ func TestPrepareImageUploadPaymentProof(t *testing.T) {
 	if contentType != "image/png" {
 		t.Fatalf("expected image/png, got %q", contentType)
 	}
-	if !strings.HasPrefix(key, "orgs/42/payment-proofs/") || !strings.HasSuffix(key, ".png") {
+	if !strings.HasPrefix(key, "payment-proofs/42/") || !strings.HasSuffix(key, ".png") {
 		t.Fatalf("unexpected key format: %q", key)
 	}
 }

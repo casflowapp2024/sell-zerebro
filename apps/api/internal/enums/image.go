@@ -15,17 +15,19 @@ const (
 	MaxBannerImageBytes       = 8 * 1024 * 1024
 	MaxPaymentProofImageBytes = 5 * 1024 * 1024
 
-	FormFieldImage = FormFieldProductImage
+	FormFieldImage             = FormFieldProductImage
+	ImageCacheControlImmutable = "public, max-age=31536000, immutable"
 )
 
 type ImageKindConfig struct {
-	Subdir   string
-	MaxBytes int64
+	Subdir         string
+	MaxBytes       int64
+	TopLevelPrefix bool
 }
 
 var ImageKindConfigs = map[string]ImageKindConfig{
 	ImageKindProduct:      {Subdir: ProductImageSubdir, MaxBytes: MaxProductImageBytes},
 	ImageKindLogo:         {Subdir: LogoImageSubdir, MaxBytes: MaxLogoImageBytes},
 	ImageKindBanner:       {Subdir: BannerImageSubdir, MaxBytes: MaxBannerImageBytes},
-	ImageKindPaymentProof: {Subdir: PaymentProofSubdir, MaxBytes: MaxPaymentProofImageBytes},
+	ImageKindPaymentProof: {Subdir: PaymentProofSubdir, MaxBytes: MaxPaymentProofImageBytes, TopLevelPrefix: true},
 }

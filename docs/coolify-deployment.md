@@ -71,7 +71,7 @@ exista el pedido, para que el comprador pueda confirmar que su comprobante se re
 enviar el formulario. Si abandona el checkout después de subir la imagen, esa clave queda en el
 bucket sin ningún pedido que la referencie, y el sistema no tiene un ejecutor de trabajos
 programados que la limpie. En el panel de Cloudflare R2, configura una regla de ciclo de vida
-sobre el prefijo `orgs/*/payment-proofs/` que elimine objetos con más de 30 días de antigüedad.
+sobre el prefijo `payment-proofs/` que elimine objetos con más de 30 días de antigüedad.
 Un comprobante que sí quedó adjunto a un pedido ya fue leído por el comercio mucho antes de ese
 plazo, así que la regla solo afecta a los huérfanos reales.
 

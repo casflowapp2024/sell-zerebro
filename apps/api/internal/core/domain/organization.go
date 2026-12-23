@@ -120,7 +120,12 @@ func (o *Organization) ApplyPatch(p UpdateOrgPatch) {
 		}
 	}
 	if p.LogoKey != nil {
-		o.LogoKey = p.LogoKey
+		trimmed := strings.TrimSpace(*p.LogoKey)
+		if trimmed == "" {
+			o.LogoKey = nil
+		} else {
+			o.LogoKey = &trimmed
+		}
 	}
 	if p.Currency != nil {
 		o.Currency = strings.ToUpper(strings.TrimSpace(*p.Currency))
