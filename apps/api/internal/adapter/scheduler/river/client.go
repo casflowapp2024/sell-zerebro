@@ -105,6 +105,7 @@ func NewScheduler(ctx context.Context, pool *pgxpool.Pool) (*Scheduler, error) {
 	river.AddWorker(workers, &waDebounceAIWorker{getSvc: func() port.WhatsAppService { return s.svc }})
 
 	client, err := river.NewClient(driver, &river.Config{
+		Logger: slog.Default(),
 		Queues: map[string]river.QueueConfig{
 			enums.RiverQueueMessaging: {MaxWorkers: enums.RiverMaxWorkers},
 		},

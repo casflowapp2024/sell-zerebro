@@ -21,7 +21,7 @@ export default function OrgDashboardLayout({
   const { currentOrg, loadOrgContext } = useOrgStore();
   const unreadInbox = useInboxStore(selectTotalUnread);
 
-  useInboxSocket(params.orgId);
+  useInboxSocket(user ? params.orgId : undefined);
 
   useEffect(() => {
     void fetchMe().then((u) => {

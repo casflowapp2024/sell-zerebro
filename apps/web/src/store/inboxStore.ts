@@ -103,10 +103,10 @@ export const useInboxStore = create<InboxState>((set, get) => ({
   clearError: () => set({ error: null }),
 
   loadConversations: async (orgId) => {
-    set({ loadingConversations: true });
+    set({ loadingConversations: true, error: null });
     try {
       const conversations = await inboxApi.listConversations(orgId);
-      set({ conversations, loadingConversations: false });
+      set({ conversations, loadingConversations: false, error: null });
     } catch (err) {
       set({
         loadingConversations: false,

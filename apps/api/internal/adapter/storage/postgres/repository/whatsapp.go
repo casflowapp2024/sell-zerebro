@@ -135,17 +135,17 @@ INSERT INTO conversations (
 	customer_id, status, last_message_preview, last_message_at, last_inbound_at, unread_count
 ) VALUES (
 	$1, $2, $3, $4, $5,
-	(SELECT id FROM customers WHERE org_id = $1 AND regexp_replace(phone, '\D', '', 'g') = $4 LIMIT 1),
-	'open', $6, NOW(), CASE WHEN $7 THEN NOW() ELSE NULL END, $8
+	(SELECT id FROM customers WHERE org_id = $1 AND regexp_replace(phone, '\D', '', 'g') = $4::text LIMIT 1),
+	'open', $6, NOW(), CASE WHEN $7::boolean THEN NOW() ELSE NULL END, $8::int
 )
 ON CONFLICT (org_id, channel_type, external_contact_id) DO UPDATE SET
 	customer_name = CASE WHEN EXCLUDED.customer_name <> '' THEN EXCLUDED.customer_name ELSE conversations.customer_name END,
 	customer_id = COALESCE(conversations.customer_id, EXCLUDED.customer_id),
-	status = CASE WHEN $7 AND conversations.status = 'resolved' THEN 'open' ELSE conversations.status END,
+	status = CASE WHEN $7::boolean AND conversations.status = 'resolved' THEN 'open' ELSE conversations.status END,
 	last_message_preview = EXCLUDED.last_message_preview,
 	last_message_at = NOW(),
-	last_inbound_at = CASE WHEN $7 THEN NOW() ELSE conversations.last_inbound_at END,
-	unread_count = conversations.unread_count + $8
+	last_inbound_at = CASE WHEN $7::boolean THEN NOW() ELSE conversations.last_inbound_at END,
+	unread_count = conversations.unread_count + $8::int
 RETURNING id, org_id, channel_type, external_contact_id, customer_phone, customer_name, customer_id,
 	status, is_human_takeover, last_message_preview, last_message_at, last_inbound_at, unread_count, created_at, (xmax = 0) AS inserted`
 
