@@ -134,7 +134,7 @@ INSERT INTO conversations (
 	org_id, channel_type, external_contact_id, customer_phone, customer_name,
 	customer_id, status, last_message_preview, last_message_at, last_inbound_at, unread_count
 ) VALUES (
-	$1, $2, $3, $4, $5,
+	$1, $2, $3, $4::text, $5,
 	(SELECT id FROM customers WHERE org_id = $1 AND regexp_replace(phone, '\D', '', 'g') = $4::text LIMIT 1),
 	'open', $6, NOW(), CASE WHEN $7::boolean THEN NOW() ELSE NULL END, $8::int
 )
