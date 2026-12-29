@@ -6,6 +6,8 @@ import { useEffect } from "react";
 import { ExternalLink, Globe, LogOut, Palette, Package, ShoppingBag, MessageSquare, Percent } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
 import { useOrgStore } from "@/store/orgStore";
+import { selectTotalUnread, useInboxStore } from "@/store/inboxStore";
+import { useInboxSocket } from "@/hooks/useInboxSocket";
 
 export default function OrgDashboardLayout({
   children,
@@ -17,6 +19,9 @@ export default function OrgDashboardLayout({
   const router = useRouter();
   const { user, fetchMe, logout } = useAuthStore();
   const { currentOrg, loadOrgContext } = useOrgStore();
+  const unreadInbox = useInboxStore(selectTotalUnread);
+
+  useInboxSocket(params.orgId);
 
   useEffect(() => {
     void fetchMe().then((u) => {
@@ -34,9 +39,9 @@ export default function OrgDashboardLayout({
     { href: `/org/${params.orgId}/storefront`, label: "Diseño y Reglas", icon: Palette, enabled: true },
     { href: `/org/${params.orgId}/catalog`, label: "Catálogo y Domicilios", icon: Package, enabled: true },
     { href: `/org/${params.orgId}/promotions`, label: "Promociones", icon: Percent, enabled: true },
-    { href: `/org/${params.orgId}/orders`, label: "Pedidos en vivo", icon: ShoppingBag, enabled: true },
-    { href: `/org/${params.orgId}/whatsapp`, label: "WhatsApp y Reglas", icon: MessageSquare, enabled: true },
-    { href: `/org/${params.orgId}/domains`, label: "Dominio propio", icon: Globe, enabled: true },
+    { href: `/org/${params.orgId}/orders`, label: "Pedidos en vivo", icon: ShoppingBag, enabled: true, badge: 0 },
+    { href: `/org/${params.orgId}/whatsapp`, label: "WhatsApp y Reglas", icon: MessageSquare, enabled: true, badge: unreadInbox },
+    { href: `/org/${params.orgId}/domains`, label: "Dominio propio", icon: Globe, enabled: true, badge: 0 },
   ];
 
   return (
@@ -88,7 +93,12 @@ export default function OrgDashboardLayout({
                   }`}
                 >
                   <Icon className="h-4 w-4" />
-                  <span>{item.label}</span>
+                  <span className="flex-1 truncate">{item.label}</span>
+                  {"badge" in item && typeof item.badge === "number" && item.badge > 0 && (
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-semibold text-white">
+                      {item.badge}
+                    </span>
+                  )}
                 </Link>
               );
             })}

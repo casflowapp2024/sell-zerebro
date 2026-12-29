@@ -104,12 +104,18 @@ var (
 	ErrCouponCustomerLimit = errors.New("you have already used this coupon the maximum number of times")
 	ErrCouponMinOrder      = errors.New("order subtotal does not meet this coupon's minimum")
 
-	// WhatsApp errors
-	ErrWhatsAppNotConfigured = errors.New("whatsapp channel is not configured for this organization")
-	ErrInvalidWAMode         = errors.New("invalid whatsapp automation mode")
-	ErrInvalidWARule         = errors.New("invalid whatsapp automation rule")
-	ErrConversationNotFound  = errors.New("conversation not found")
-	ErrWebhookVerifyFailed   = errors.New("whatsapp webhook verification failed")
+	// WhatsApp / Messaging errors
+	ErrWhatsAppNotConfigured   = errors.New("whatsapp channel is not configured for this organization")
+	ErrInvalidWAMode           = errors.New("invalid whatsapp automation mode")
+	ErrInvalidWARule           = errors.New("invalid whatsapp automation rule")
+	ErrConversationNotFound    = errors.New("conversation not found")
+	ErrWebhookVerifyFailed     = errors.New("whatsapp webhook verification failed")
+	ErrInvalidWebhookSignature = errors.New("invalid webhook signature")
+	ErrSessionWindowClosed     = errors.New("la ventana de 24 horas de WhatsApp ha expirado; debes esperar un nuevo mensaje del cliente o usar una plantilla aprobada")
+	ErrInvalidConvStatus       = errors.New("invalid conversation status")
+	ErrUnsupportedMediaType    = errors.New("tipo de archivo no soportado para WhatsApp")
+	ErrMediaTooLarge           = errors.New("el archivo excede el tamaño máximo permitido")
+	ErrInvalidWSTicket         = errors.New("invalid or expired websocket ticket")
 
 	// Generic domain errors
 	ErrNotFound = errors.New("resource not found")

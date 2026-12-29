@@ -95,6 +95,12 @@ var errorStatusMap = map[error]int{
 	domain.ErrInvalidWARule:               http.StatusBadRequest,
 	domain.ErrConversationNotFound:        http.StatusNotFound,
 	domain.ErrWebhookVerifyFailed:         http.StatusForbidden,
+	domain.ErrInvalidWebhookSignature:     http.StatusForbidden,
+	domain.ErrSessionWindowClosed:         http.StatusUnprocessableEntity,
+	domain.ErrInvalidConvStatus:           http.StatusBadRequest,
+	domain.ErrUnsupportedMediaType:        http.StatusBadRequest,
+	domain.ErrMediaTooLarge:               http.StatusBadRequest,
+	domain.ErrInvalidWSTicket:             http.StatusUnauthorized,
 	domain.ErrStorageNotConfigured:        http.StatusServiceUnavailable,
 }
 

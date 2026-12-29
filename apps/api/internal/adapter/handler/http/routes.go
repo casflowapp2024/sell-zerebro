@@ -13,6 +13,7 @@ type Handlers struct {
 	Coupon       *CouponHandler
 	Order        *OrderHandler
 	WhatsApp     *WhatsAppHandler
+	Realtime     *RealtimeHandler
 }
 
 func RegisterRoutes(r *gin.Engine, h *Handlers) {
@@ -87,7 +88,7 @@ func RegisterRoutes(r *gin.Engine, h *Handlers) {
 			orgScoped.PATCH("/orders/:order_id/status", h.Order.UpdateStatus)
 			orgScoped.PATCH("/orders/:order_id/payment-status", h.Order.UpdatePaymentStatus)
 
-			// Native WhatsApp Business (Channel, Rules & Inbox)
+			// Native WhatsApp Business (Channel, Rules & Multi-Channel Inbox)
 			orgScoped.GET("/whatsapp/channel", h.WhatsApp.GetChannel)
 			orgScoped.PUT("/whatsapp/channel", h.Middlewares.RequireOrgAdmin(), h.WhatsApp.SaveChannel)
 			orgScoped.GET("/whatsapp/rules", h.WhatsApp.ListRules)
@@ -95,10 +96,19 @@ func RegisterRoutes(r *gin.Engine, h *Handlers) {
 			orgScoped.DELETE("/whatsapp/rules/:rule_id", h.Middlewares.RequireOrgAdmin(), h.WhatsApp.DeleteRule)
 			orgScoped.GET("/whatsapp/conversations", h.WhatsApp.ListConversations)
 			orgScoped.GET("/whatsapp/conversations/:conv_id/messages", h.WhatsApp.ListMessages)
+			orgScoped.GET("/whatsapp/conversations/:conv_id/context", h.WhatsApp.GetConversationContext)
 			orgScoped.POST("/whatsapp/conversations/:conv_id/messages", h.WhatsApp.SendReply)
+			orgScoped.POST("/whatsapp/conversations/:conv_id/media", h.WhatsApp.SendMedia)
 			orgScoped.PATCH("/whatsapp/conversations/:conv_id/takeover", h.WhatsApp.SetTakeover)
+			orgScoped.PATCH("/whatsapp/conversations/:conv_id/status", h.WhatsApp.SetStatus)
+
+			// Realtime WebSocket single-use ticket
+			orgScoped.POST("/ws/ticket", h.Realtime.IssueTicket)
 		}
 	}
+
+	// Realtime WebSocket endpoint (authenticated via single-use ticket)
+	r.GET("/ws", h.Realtime.ServeWS)
 
 	// Direct Meta WhatsApp Cloud API Webhooks
 	r.GET("/webhooks/whatsapp", h.WhatsApp.VerifyWebhook)

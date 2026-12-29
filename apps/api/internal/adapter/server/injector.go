@@ -2,12 +2,17 @@ package server
 
 import (
 	"context"
+	"log/slog"
+	"time"
 
 	agentadapter "zerebro/internal/adapter/agent"
 	authadapter "zerebro/internal/adapter/auth"
 	"zerebro/internal/adapter/config"
+	cryptoadapter "zerebro/internal/adapter/crypto"
 	httphandler "zerebro/internal/adapter/handler/http"
 	whatsappadapter "zerebro/internal/adapter/messaging/whatsapp"
+	wsadapter "zerebro/internal/adapter/realtime/websocket"
+	riveradapter "zerebro/internal/adapter/scheduler/river"
 	"zerebro/internal/adapter/sheets"
 	"zerebro/internal/adapter/storage/postgres"
 	"zerebro/internal/adapter/storage/postgres/repository"
@@ -22,6 +27,7 @@ type App struct {
 	DB        *postgres.DB
 	TxManager port.TransactionManager
 	Storage   port.ObjectStorage
+	Scheduler *riveradapter.Scheduler
 	Handlers  *httphandler.Handlers
 }
 
@@ -34,11 +40,20 @@ func Build(ctx context.Context, cfg *config.Configuration) *App {
 	storage := s3.New(&cfg.Storage)
 	sheetFetcher := sheets.New()
 
-	// Auth crypto adapters
+	// Crypto, Realtime WS Hub & River Scheduler (Postgres-backed, zero Redis)
 	hasher := authadapter.NewArgon2Hasher()
 	tokenIssuer := authadapter.NewJWTIssuer(&cfg.Auth)
+	secretCipher := cryptoadapter.NewAESGCMCipher(cfg.Messaging.TokenEncryptionKey)
+	wsHub := wsadapter.NewHub()
+	wsTickets := wsadapter.NewTicketStore(cfg.Messaging.WSTicketTTL)
 
-	// Repositories
+	scheduler, err := riveradapter.NewScheduler(ctx, db.Pool)
+	if err != nil {
+		slog.Error("failed to initialize river scheduler", "error", err)
+		panic(err)
+	}
+
+	// Repositories & external clients
 	authRepo := repository.NewAuthRepository(db)
 	orgRepo := repository.NewOrganizationRepository(db)
 	storefrontRepo := repository.NewStorefrontRepository(db)
@@ -58,7 +73,17 @@ func Build(ctx context.Context, cfg *config.Configuration) *App {
 	deliveryZoneSvc := service.NewDeliveryZoneService(deliveryZoneRepo, orgRepo, txManager)
 	couponSvc := service.NewCouponService(couponRepo)
 	orderSvc := service.NewOrderService(orderRepo, orgRepo, storefrontRepo, catalogRepo, deliveryZoneRepo, couponRepo, storage, txManager)
-	waSvc := service.NewWhatsAppService(waRepo, orgRepo, storefrontRepo, waGateway, aiAgent, cfg.App.RootDomain)
+	waSvc := service.NewWhatsAppService(
+		waRepo, orgRepo, storefrontRepo, waGateway, aiAgent,
+		storage, secretCipher, scheduler, wsHub,
+		cfg.App.RootDomain, cfg.Messaging.MetaAppSecret, cfg.Messaging.AIDebounce,
+	)
+
+	scheduler.BindWhatsAppService(waSvc)
+	if err := scheduler.Start(ctx); err != nil {
+		slog.Error("failed to start river scheduler", "error", err)
+		panic(err)
+	}
 
 	// Middlewares & HTTP Handlers
 	middlewares := httphandler.NewMiddlewares(authSvc, orgSvc, cfg.Agent.InternalSecret)
@@ -73,6 +98,7 @@ func Build(ctx context.Context, cfg *config.Configuration) *App {
 		Coupon:       httphandler.NewCouponHandler(couponSvc),
 		Order:        httphandler.NewOrderHandler(orderSvc),
 		WhatsApp:     httphandler.NewWhatsAppHandler(waSvc),
+		Realtime:     httphandler.NewRealtimeHandler(wsHub, wsTickets, cfg.HTTP.CORSAllowedOrigins),
 	}
 
 	return &App{
@@ -80,11 +106,19 @@ func Build(ctx context.Context, cfg *config.Configuration) *App {
 		DB:        db,
 		TxManager: txManager,
 		Storage:   storage,
+		Scheduler: scheduler,
 		Handlers:  handlers,
 	}
 }
 
 func (a *App) Close() {
+	if a.Scheduler != nil {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := a.Scheduler.Stop(stopCtx); err != nil {
+			slog.Warn("river scheduler stop error", "error", err)
+		}
+	}
 	if a.DB != nil {
 		a.DB.Close()
 	}

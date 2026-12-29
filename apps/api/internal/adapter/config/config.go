@@ -13,12 +13,13 @@ import (
 )
 
 type Configuration struct {
-	App     App
-	HTTP    HTTP
-	DB      DB
-	Auth    Auth
-	Agent   Agent
-	Storage Storage
+	App       App
+	HTTP      HTTP
+	DB        DB
+	Auth      Auth
+	Agent     Agent
+	Storage   Storage
+	Messaging Messaging
 }
 
 type App struct {
@@ -68,6 +69,13 @@ type Storage struct {
 	AccessKey string
 	SecretKey string
 	PublicURL string
+}
+
+type Messaging struct {
+	MetaAppSecret      string
+	TokenEncryptionKey string
+	AIDebounce         time.Duration
+	WSTicketTTL        time.Duration
 }
 
 // Load reads every environment variable in one place (no other package may call os.Getenv).
@@ -123,10 +131,23 @@ func Load() *Configuration {
 			SecretKey: getEnv("BUCKET_SECRET_ACCESS_KEY", ""),
 			PublicURL: strings.TrimRight(getEnv("BUCKET_PUBLIC_URL", ""), "/"),
 		},
+		Messaging: Messaging{
+			MetaAppSecret:      getEnv("META_APP_SECRET", ""),
+			TokenEncryptionKey: getEnv("WA_TOKEN_ENCRYPTION_KEY", ""),
+			AIDebounce:         time.Duration(getEnvInt("WA_AI_DEBOUNCE_SECONDS", enums.DefaultAIDebounceSec)) * time.Second,
+			WSTicketTTL:        time.Duration(getEnvInt("WS_TICKET_TTL_SECONDS", enums.DefaultWSTicketTTLSec)) * time.Second,
+		},
 	}
 
 	if isProd && cfg.Auth.JWTSecret == "dev-insecure-secret-change-me" {
 		slog.Warn("JWT_SECRET is using the development fallback in production")
+	}
+	if cfg.Messaging.TokenEncryptionKey == "" {
+		// Derive deterministic fallback from JWT_SECRET in dev so encryption still works out of the box.
+		cfg.Messaging.TokenEncryptionKey = cfg.Auth.JWTSecret
+		if isProd {
+			slog.Warn("WA_TOKEN_ENCRYPTION_KEY is not set; falling back to JWT_SECRET")
+		}
 	}
 
 	return cfg
