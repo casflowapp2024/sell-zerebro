@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   MessageSquare,
   Plug,
@@ -12,10 +12,7 @@ import {
 } from "lucide-react";
 import { ApiError } from "@/lib/api/client";
 import { inboxApi } from "@/lib/api/inbox";
-import {
-  selectFilteredConversations,
-  useInboxStore,
-} from "@/store/inboxStore";
+import { useInboxStore } from "@/store/inboxStore";
 import { ConversationList } from "@/components/inbox/ConversationList";
 import { MessageThread } from "@/components/inbox/MessageThread";
 import { MessageComposer } from "@/components/inbox/MessageComposer";
@@ -29,13 +26,25 @@ export default function WhatsAppAdminPage() {
   const [view, setView] = useState<ViewMode>("inbox");
 
   const conversations = useInboxStore((s) => s.conversations);
-  const filteredConversations = useInboxStore(selectFilteredConversations);
   const activeConvId = useInboxStore((s) => s.activeConvId);
   const messages = useInboxStore((s) => s.messages);
   const activeContext = useInboxStore((s) => s.activeContext);
   const statusFilter = useInboxStore((s) => s.statusFilter);
   const channelFilter = useInboxStore((s) => s.channelFilter);
   const searchQuery = useInboxStore((s) => s.searchQuery);
+
+  const filteredConversations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return conversations.filter((c) => {
+      if (statusFilter !== "all" && c.status !== statusFilter) return false;
+      if (channelFilter !== "all" && c.channel_type !== channelFilter) return false;
+      if (q) {
+        const hay = `${c.customer_name} ${c.customer_phone} ${c.last_message_preview}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [conversations, statusFilter, channelFilter, searchQuery]);
   const loadingMessages = useInboxStore((s) => s.loadingMessages);
   const sending = useInboxStore((s) => s.sending);
   const wsConnected = useInboxStore((s) => s.wsConnected);
