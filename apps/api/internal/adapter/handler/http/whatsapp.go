@@ -29,11 +29,21 @@ type waChannelRequestDTO struct {
 	DisplayPhone       *string `json:"display_phone,omitempty"`
 	AccessToken        string  `json:"access_token"`
 	AppSecret          *string `json:"app_secret,omitempty"`
-	WebhookVerifyToken string  `json:"webhook_verify_token" binding:"required"`
-	Mode               string  `json:"mode" binding:"required"`
+	WebhookVerifyToken string  `json:"webhook_verify_token"`
+	Mode               string  `json:"mode"`
 	WelcomeMessage     string  `json:"welcome_message"`
 	OutOfHoursMessage  string  `json:"out_of_hours_message"`
 	IsActive           bool    `json:"is_active"`
+}
+
+type waChannelCheckDTO struct {
+	Connected         bool   `json:"connected"`
+	DisplayPhone      string `json:"display_phone,omitempty"`
+	VerifiedName      string `json:"verified_name,omitempty"`
+	QualityRating     string `json:"quality_rating,omitempty"`
+	PhoneStatus       string `json:"phone_status,omitempty"`
+	WebhookSubscribed *bool  `json:"webhook_subscribed,omitempty"`
+	Error             string `json:"error,omitempty"`
 }
 
 type waChannelResponseDTO struct {
@@ -212,6 +222,24 @@ func (h *WhatsAppHandler) SaveChannel(c *gin.Context) {
 		return
 	}
 	handleSuccess(c, http.StatusOK, mapChannelResponse(saved))
+}
+
+func (h *WhatsAppHandler) VerifyConnection(c *gin.Context) {
+	orgID := c.GetInt64(enums.ContextKeyOrgID)
+	res, err := h.svc.VerifyChannelConnection(c.Request.Context(), orgID)
+	if err != nil {
+		handleError(c, err)
+		return
+	}
+	handleSuccess(c, http.StatusOK, waChannelCheckDTO{
+		Connected:         res.Connected,
+		DisplayPhone:      res.DisplayPhone,
+		VerifiedName:      res.VerifiedName,
+		QualityRating:     res.QualityRating,
+		PhoneStatus:       res.PhoneStatus,
+		WebhookSubscribed: res.WebhookSubscribed,
+		Error:             res.Error,
+	})
 }
 
 func (h *WhatsAppHandler) ListRules(c *gin.Context) {

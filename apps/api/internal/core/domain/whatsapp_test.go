@@ -138,6 +138,21 @@ func TestEvaluateInbound_RulesAndModes(t *testing.T) {
 	}
 }
 
+func TestResolveStorePublicURL(t *testing.T) {
+	gotDefault := ResolveStorePublicURL("patt-industries", "zerebro.app", nil)
+	if gotDefault != "https://zerebro.app/store/patt-industries" {
+		t.Fatalf("expected path URL, got %q", gotDefault)
+	}
+
+	gotCustom := ResolveStorePublicURL("patt-industries", "zerebro.app", []CustomDomain{
+		{Domain: "pending.example.com", Status: enums.DomainStatusPendingDNS},
+		{Domain: "www.pattindustries.com", Status: enums.DomainStatusActive},
+	})
+	if gotCustom != "https://www.pattindustries.com" {
+		t.Fatalf("expected active custom domain, got %q", gotCustom)
+	}
+}
+
 func TestMessages_CombineInboundBodies(t *testing.T) {
 	msgs := Messages{
 		{Direction: enums.MsgDirectionInbound, Body: "Hola"},

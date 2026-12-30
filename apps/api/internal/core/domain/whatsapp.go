@@ -155,6 +155,16 @@ type AgentChatResponse struct {
 	HandoffToHuman bool
 }
 
+type WAChannelCheckResult struct {
+	Connected         bool
+	DisplayPhone      string
+	VerifiedName      string
+	QualityRating     string
+	PhoneStatus       string
+	WebhookSubscribed *bool
+	Error             string
+}
+
 // ======================== Channel & Rule Validation ========================
 
 func (c *WhatsAppChannel) Normalize() {
@@ -471,6 +481,23 @@ func MapMetaErrorCode(code int, fallback string) string {
 }
 
 // ======================== Zero-Cost Deterministic Rule Engine ========================
+
+// ResolveStorePublicURL returns the canonical storefront URL for outbound messages and AI links:
+// 1) Active custom domain if configured (https://www.mitienda.com)
+// 2) Fallback path on root domain (https://zerebro.app/store/<slug>), matching "Ver tienda pública".
+func ResolveStorePublicURL(slug, rootDomain string, customDomains []CustomDomain) string {
+	for _, d := range customDomains {
+		if d.Status == enums.DomainStatusActive && strings.TrimSpace(d.Domain) != "" {
+			return fmt.Sprintf("https://%s", strings.TrimSpace(d.Domain))
+		}
+	}
+	cleanRoot := strings.TrimRight(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(rootDomain), "https://"), "http://"), "/")
+	cleanSlug := strings.Trim(strings.TrimSpace(slug), "/")
+	if cleanRoot == "" || cleanSlug == "" {
+		return ""
+	}
+	return fmt.Sprintf("https://%s/store/%s", cleanRoot, cleanSlug)
+}
 
 // EvaluateInbound decides whether to answer deterministically at $0 LLM cost,
 // escalate to a human, stay silent, or forward to the AI sales agent.

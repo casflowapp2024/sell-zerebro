@@ -6,6 +6,7 @@ import type {
   ConversationStatusFilter,
   InboxConversation,
   InboxMessage,
+  WAChannelCheckResult,
   WAChannelConfig,
   WARule,
 } from "@/types/inbox";
@@ -18,6 +19,11 @@ export const inboxApi = {
     apiRequest<WAChannelConfig>(`/orgs/${orgId}/whatsapp/channel`, {
       method: "PUT",
       body: JSON.stringify(body),
+    }),
+
+  verifyConnection: (orgId: string) =>
+    apiRequest<WAChannelCheckResult>(`/orgs/${orgId}/whatsapp/channel/verify`, {
+      method: "POST",
     }),
 
   listRules: (orgId: string) =>

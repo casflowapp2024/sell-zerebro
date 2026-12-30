@@ -77,11 +77,10 @@ export function CustomerContextPanel({
         <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
           Estado del chat
         </p>
-        <div className="grid grid-cols-3 gap-1">
+        <div className="grid grid-cols-2 gap-1.5">
           {(
             [
               ["open", "Abierta"],
-              ["pending", "Pendiente"],
               ["resolved", "Resuelta"],
             ] as const
           ).map(([st, label]) => (

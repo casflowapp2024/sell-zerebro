@@ -22,7 +22,6 @@ interface Props {
 const STATUS_TABS: [ConversationStatusFilter, string][] = [
   ["all", "Todas"],
   ["open", "Abiertas"],
-  ["pending", "Pendientes"],
   ["resolved", "Resueltas"],
 ];
 

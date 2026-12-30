@@ -128,7 +128,7 @@ export function MessageThread({ messages, loading }: Props) {
                 <MapPin className="h-4 w-4 mt-0.5 shrink-0" />
                 <p>{m.body}</p>
               </div>
-            ) : (
+            ) : m.media_url && !m.caption ? null : (
               m.body && <p>{m.body}</p>
             )}
 

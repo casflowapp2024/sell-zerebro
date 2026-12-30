@@ -5,6 +5,12 @@ import { ArrowLeft } from "lucide-react";
 import { OrderSummaryCard } from "@/components/storefront/OrderSummaryCard";
 import type { ScheduleDay } from "@/lib/storefront/schedule";
 import { validateCustomerInfo, type FieldErrors } from "@/lib/storefront/checkoutValidation";
+import {
+  COUNTRY_DIAL_OPTIONS,
+  buildE164Phone,
+  detectDefaultCountryISO,
+  splitPhoneWithDialCode,
+} from "@/lib/phone/countryDialCodes";
 import type { CartItem } from "@/store/cartStore";
 import type { OrderQuote } from "@/lib/storefront/useOrderQuote";
 import type { DeliveryZone, PublicStorefront } from "@/types/zerebro";
@@ -94,6 +100,10 @@ export function InfoStep({
   const { config } = store;
   const [zoneSearch, setZoneSearch] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const defaultCountryISO = detectDefaultCountryISO(store.organization?.timezone);
+  const parsedPhone = splitPhoneWithDialCode(customerPhone, defaultCountryISO);
+  const [countryISO, setCountryISO] = useState<string>(parsedPhone.iso);
+  const localPhone = parsedPhone.localNumber;
 
   const filteredZones = zones.filter((z) => {
     const q = zoneSearch.trim().toLowerCase();
@@ -149,15 +159,39 @@ export function InfoStep({
             )}
           </div>
           <div>
-            <input
-              type="tel"
-              placeholder="Celular WhatsApp (ej: 300 123 4567)"
-              value={customerPhone}
-              onChange={(e) => setCustomerPhone(e.target.value)}
-              className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${
+            <div
+              className={`flex rounded-xl border overflow-hidden bg-white ${
                 fieldErrors.customerPhone ? "border-red-400" : "border-black/15"
               }`}
-            />
+            >
+              <select
+                aria-label="Indicativo de país"
+                value={countryISO}
+                onChange={(e) => {
+                  const nextISO = e.target.value;
+                  setCountryISO(nextISO);
+                  if (localPhone) {
+                    setCustomerPhone(buildE164Phone(nextISO, localPhone));
+                  }
+                }}
+                className="bg-black/[0.03] border-r border-black/10 px-2.5 py-2.5 text-xs font-medium text-neutral-800 focus:outline-none cursor-pointer"
+              >
+                {COUNTRY_DIAL_OPTIONS.map((c) => (
+                  <option key={c.iso} value={c.iso}>
+                    {c.iso} +{c.dialCode}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="tel"
+                placeholder="Celular WhatsApp (ej: 300 123 4567)"
+                value={localPhone}
+                onChange={(e) =>
+                  setCustomerPhone(buildE164Phone(countryISO, e.target.value))
+                }
+                className="flex-1 min-w-0 px-3 py-2.5 text-sm focus:outline-none"
+              />
+            </div>
             {fieldErrors.customerPhone && (
               <p className="mt-1 text-xs text-red-600">{fieldErrors.customerPhone}</p>
             )}

@@ -91,6 +91,7 @@ func RegisterRoutes(r *gin.Engine, h *Handlers) {
 			// Native WhatsApp Business (Channel, Rules & Multi-Channel Inbox)
 			orgScoped.GET("/whatsapp/channel", h.WhatsApp.GetChannel)
 			orgScoped.PUT("/whatsapp/channel", h.Middlewares.RequireOrgAdmin(), h.WhatsApp.SaveChannel)
+			orgScoped.POST("/whatsapp/channel/verify", h.Middlewares.RequireOrgAdmin(), h.WhatsApp.VerifyConnection)
 			orgScoped.GET("/whatsapp/rules", h.WhatsApp.ListRules)
 			orgScoped.POST("/whatsapp/rules", h.Middlewares.RequireOrgAdmin(), h.WhatsApp.CreateRule)
 			orgScoped.DELETE("/whatsapp/rules/:rule_id", h.Middlewares.RequireOrgAdmin(), h.WhatsApp.DeleteRule)

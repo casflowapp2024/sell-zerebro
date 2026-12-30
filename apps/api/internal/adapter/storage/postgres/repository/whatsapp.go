@@ -130,24 +130,43 @@ func (r *WhatsAppRepository) UpsertConversation(ctx context.Context, orgID int64
 	}
 
 	q := `
-INSERT INTO conversations (
-	org_id, channel_type, external_contact_id, customer_phone, customer_name,
-	customer_id, status, last_message_preview, last_message_at, last_inbound_at, unread_count
-) VALUES (
-	$1, $2, $3, $4::text, $5,
-	(SELECT id FROM customers WHERE org_id = $1 AND regexp_replace(phone, '\D', '', 'g') = $4::text LIMIT 1),
-	'open', $6, NOW(), CASE WHEN $7::boolean THEN NOW() ELSE NULL END, $8::int
+WITH prev AS (
+	SELECT status FROM conversations
+	WHERE org_id = $1 AND channel_type = $2::text AND external_contact_id = $3::text
+),
+upserted AS (
+	INSERT INTO conversations (
+		org_id, channel_type, external_contact_id, customer_phone, customer_name,
+		customer_id, status, last_message_preview, last_message_at, last_inbound_at, unread_count
+	) VALUES (
+		$1, $2::text, $3::text, $4::text, $5,
+		(SELECT id FROM customers
+		 WHERE org_id = $1 AND (
+		   regexp_replace(phone, '\D', '', 'g') = $4::text
+		   OR (
+		     length(regexp_replace(phone, '\D', '', 'g')) = 10
+		     AND length($4::text) >= 10
+		     AND regexp_replace(phone, '\D', '', 'g') = right($4::text, 10)
+		   )
+		 )
+		 ORDER BY id DESC LIMIT 1),
+		'open', $6, NOW(), CASE WHEN $7::boolean THEN NOW() ELSE NULL END, $8::int
+	)
+	ON CONFLICT (org_id, channel_type, external_contact_id) DO UPDATE SET
+		customer_name = CASE WHEN EXCLUDED.customer_name <> '' THEN EXCLUDED.customer_name ELSE conversations.customer_name END,
+		customer_id = COALESCE(conversations.customer_id, EXCLUDED.customer_id),
+		status = CASE WHEN $7::boolean AND conversations.status = 'resolved' THEN 'open' ELSE conversations.status END,
+		last_message_preview = EXCLUDED.last_message_preview,
+		last_message_at = NOW(),
+		last_inbound_at = CASE WHEN $7::boolean THEN NOW() ELSE conversations.last_inbound_at END,
+		unread_count = conversations.unread_count + $8::int
+	RETURNING id, org_id, channel_type, external_contact_id, customer_phone, customer_name, customer_id,
+		status, is_human_takeover, last_message_preview, last_message_at, last_inbound_at, unread_count, created_at, (xmax = 0) AS inserted
 )
-ON CONFLICT (org_id, channel_type, external_contact_id) DO UPDATE SET
-	customer_name = CASE WHEN EXCLUDED.customer_name <> '' THEN EXCLUDED.customer_name ELSE conversations.customer_name END,
-	customer_id = COALESCE(conversations.customer_id, EXCLUDED.customer_id),
-	status = CASE WHEN $7::boolean AND conversations.status = 'resolved' THEN 'open' ELSE conversations.status END,
-	last_message_preview = EXCLUDED.last_message_preview,
-	last_message_at = NOW(),
-	last_inbound_at = CASE WHEN $7::boolean THEN NOW() ELSE conversations.last_inbound_at END,
-	unread_count = conversations.unread_count + $8::int
-RETURNING id, org_id, channel_type, external_contact_id, customer_phone, customer_name, customer_id,
-	status, is_human_takeover, last_message_preview, last_message_at, last_inbound_at, unread_count, created_at, (xmax = 0) AS inserted`
+SELECT u.id, u.org_id, u.channel_type, u.external_contact_id, u.customer_phone, u.customer_name, u.customer_id,
+	u.status, u.is_human_takeover, u.last_message_preview, u.last_message_at, u.last_inbound_at, u.unread_count, u.created_at,
+	(u.inserted OR COALESCE((SELECT status = 'resolved' FROM prev), FALSE)) AS is_new_session
+FROM upserted u`
 
 	var c domain.Conversation
 	var inserted bool
@@ -229,7 +248,10 @@ func (r *WhatsAppRepository) SetHumanTakeover(ctx context.Context, orgID, convID
 
 func (r *WhatsAppRepository) SetConversationStatus(ctx context.Context, orgID, convID int64, status string) (*domain.Conversation, error) {
 	c, err := scanConversation(r.db.QueryRow(ctx, `
-		UPDATE conversations SET status = $1 WHERE id = $2 AND org_id = $3
+		UPDATE conversations
+		SET status = $1::text,
+			is_human_takeover = CASE WHEN $1::text = 'resolved' THEN FALSE ELSE is_human_takeover END
+		WHERE id = $2 AND org_id = $3
 		RETURNING id, org_id, channel_type, external_contact_id, customer_phone, customer_name, customer_id,
 			status, is_human_takeover, last_message_preview, last_message_at, last_inbound_at, unread_count, created_at
 	`, status, convID, orgID))
@@ -355,7 +377,15 @@ func (r *WhatsAppRepository) GetCustomerContextByPhone(ctx context.Context, orgI
 	err := r.db.QueryRow(ctx, `
 		SELECT id, org_id, full_name, phone, email, notes, created_at, updated_at
 		FROM customers
-		WHERE org_id = $1 AND regexp_replace(phone, '\D', '', 'g') = $2
+		WHERE org_id = $1 AND (
+			regexp_replace(phone, '\D', '', 'g') = $2::text
+			OR (
+				length(regexp_replace(phone, '\D', '', 'g')) = 10
+				AND length($2::text) >= 10
+				AND regexp_replace(phone, '\D', '', 'g') = right($2::text, 10)
+			)
+		)
+		ORDER BY id DESC
 		LIMIT 1
 	`, orgID, normalizedPhone).Scan(
 		&cust.ID, &cust.OrgID, &cust.FullName, &cust.Phone, &cust.Email, &cust.Notes, &cust.CreatedAt, &cust.UpdatedAt,
@@ -368,16 +398,24 @@ func (r *WhatsAppRepository) GetCustomerContextByPhone(ctx context.Context, orgI
 	}
 
 	rows, err := r.db.Query(ctx, `
-		SELECT id, org_id, customer_id, public_code, source, fulfillment_type,
-			delivery_zone_id, delivery_zone_name, delivery_address, delivery_details,
-			scheduled_for, subtotal, delivery_cost, payment_fee, discount, total,
-			status, payment_method, payment_status, payment_proof_key, gateway_reference,
-			notes, created_at, updated_at
-		FROM orders
-		WHERE org_id = $1 AND customer_id = $2
-		ORDER BY created_at DESC
+		SELECT o.id, o.org_id, o.customer_id, o.public_code, o.source, o.fulfillment_type,
+			o.delivery_zone_id, o.delivery_zone_name, o.delivery_address, o.delivery_details,
+			o.scheduled_for, o.subtotal, o.delivery_cost, o.payment_fee, o.discount, o.total,
+			o.status, o.payment_method, o.payment_status, o.payment_proof_key, o.gateway_reference,
+			o.notes, o.created_at, o.updated_at
+		FROM orders o
+		INNER JOIN customers c ON c.id = o.customer_id
+		WHERE o.org_id = $1 AND (
+			regexp_replace(c.phone, '\D', '', 'g') = $2::text
+			OR (
+				length(regexp_replace(c.phone, '\D', '', 'g')) = 10
+				AND length($2::text) >= 10
+				AND regexp_replace(c.phone, '\D', '', 'g') = right($2::text, 10)
+			)
+		)
+		ORDER BY o.created_at DESC
 		LIMIT 10
-	`, orgID, cust.ID)
+	`, orgID, normalizedPhone)
 	if err != nil {
 		return &cust, nil, err
 	}

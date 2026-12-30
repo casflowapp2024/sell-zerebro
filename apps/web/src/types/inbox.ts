@@ -39,6 +39,16 @@ export interface WAChannelConfig {
   is_active: boolean;
 }
 
+export interface WAChannelCheckResult {
+  connected: boolean;
+  display_phone?: string;
+  verified_name?: string;
+  quality_rating?: string;
+  phone_status?: string;
+  webhook_subscribed?: boolean;
+  error?: string;
+}
+
 export interface WARule {
   id?: number;
   name: string;

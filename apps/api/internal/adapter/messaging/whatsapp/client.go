@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"zerebro/internal/core/domain"
 	"zerebro/internal/enums"
 )
 
@@ -168,4 +169,86 @@ func (c *MetaCloudClient) postMessage(ctx context.Context, phoneNumberID, access
 		return parsed.Messages[0].ID, nil
 	}
 	return "", nil
+}
+
+type metaPhoneCheckResponse struct {
+	DisplayPhoneNumber string `json:"display_phone_number"`
+	VerifiedName       string `json:"verified_name"`
+	QualityRating      string `json:"quality_rating"`
+	Status             string `json:"status"`
+	Error              *struct {
+		Message string `json:"message"`
+		Code    int    `json:"code"`
+	} `json:"error"`
+}
+
+type metaSubscribedAppsResponse struct {
+	Data []struct {
+		WhatsAppBusinessAPI struct {
+			ID string `json:"id"`
+		} `json:"whatsapp_business_api_data"`
+	} `json:"data"`
+}
+
+// CheckConnection queries Meta Graph API to verify credentials, phone status, and optional WABA webhook subscription.
+func (c *MetaCloudClient) CheckConnection(ctx context.Context, phoneNumberID, wabaID, accessToken string) (*domain.WAChannelCheckResult, error) {
+	url := fmt.Sprintf("%s/%s?fields=display_phone_number,verified_name,quality_rating,status", c.baseURL, phoneNumberID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", enums.AuthBearerPrefix+accessToken)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return &domain.WAChannelCheckResult{
+			Connected: false,
+			Error:     "No se pudo conectar con Meta Graph API: " + err.Error(),
+		}, nil
+	}
+	defer resp.Body.Close()
+
+	raw, _ := io.ReadAll(resp.Body)
+	var parsed metaPhoneCheckResponse
+	_ = json.Unmarshal(raw, &parsed)
+
+	if resp.StatusCode >= 300 || parsed.Error != nil {
+		errMsg := fmt.Sprintf("Error de Meta (HTTP %d)", resp.StatusCode)
+		if parsed.Error != nil {
+			errMsg = domain.MapMetaErrorCode(parsed.Error.Code, parsed.Error.Message)
+		}
+		return &domain.WAChannelCheckResult{
+			Connected: false,
+			Error:     errMsg,
+		}, nil
+	}
+
+	result := &domain.WAChannelCheckResult{
+		Connected:     true,
+		DisplayPhone:  parsed.DisplayPhoneNumber,
+		VerifiedName:  parsed.VerifiedName,
+		QualityRating: parsed.QualityRating,
+		PhoneStatus:   parsed.Status,
+	}
+
+	if wabaID != "" {
+		subURL := fmt.Sprintf("%s/%s/subscribed_apps", c.baseURL, wabaID)
+		subReq, err := http.NewRequestWithContext(ctx, http.MethodGet, subURL, nil)
+		if err == nil {
+			subReq.Header.Set("Authorization", enums.AuthBearerPrefix+accessToken)
+			if subResp, err := c.httpClient.Do(subReq); err == nil {
+				defer subResp.Body.Close()
+				if subResp.StatusCode < 300 {
+					var subParsed metaSubscribedAppsResponse
+					subRaw, _ := io.ReadAll(subResp.Body)
+					if json.Unmarshal(subRaw, &subParsed) == nil {
+						subscribed := len(subParsed.Data) > 0
+						result.WebhookSubscribed = &subscribed
+					}
+				}
+			}
+		}
+	}
+
+	return result, nil
 }

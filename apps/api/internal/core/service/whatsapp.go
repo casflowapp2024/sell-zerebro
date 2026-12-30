@@ -68,6 +68,13 @@ func (s *WhatsAppService) SaveChannel(ctx context.Context, orgID int64, ch domai
 	if err != nil && !errors.Is(err, domain.ErrWhatsAppNotConfigured) {
 		return nil, err
 	}
+	if ch.WebhookVerifyToken == "" {
+		if existing != nil && existing.WebhookVerifyToken != "" {
+			ch.WebhookVerifyToken = existing.WebhookVerifyToken
+		} else {
+			ch.WebhookVerifyToken = "zrb_" + uuid.NewString()[:18]
+		}
+	}
 	if err := ch.Validate(hasExisting); err != nil {
 		return nil, err
 	}
@@ -102,6 +109,18 @@ func (s *WhatsAppService) GetChannel(ctx context.Context, orgID int64) (*domain.
 		return nil, err
 	}
 	return s.decryptChannel(ch)
+}
+
+func (s *WhatsAppService) VerifyChannelConnection(ctx context.Context, orgID int64) (*domain.WAChannelCheckResult, error) {
+	ch, err := s.GetChannel(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	wabaID := ""
+	if ch.WABAID != nil {
+		wabaID = *ch.WABAID
+	}
+	return s.gateway.CheckConnection(ctx, ch.PhoneNumberID, wabaID, ch.AccessToken)
 }
 
 func (s *WhatsAppService) CreateRule(ctx context.Context, orgID int64, r domain.WAAutomationRule) (*domain.WAAutomationRule, error) {
@@ -398,13 +417,14 @@ func (s *WhatsAppService) ProcessInbound(ctx context.Context, msg domain.Inbound
 		return err
 	}
 	sf, _ := s.storefrontRepo.GetByOrgID(ctx, ch.OrgID)
+	domains, _ := s.storefrontRepo.ListCustomDomains(ctx, ch.OrgID)
 	rules, _ := s.waRepo.ListRules(ctx, ch.OrgID)
 
 	isOpen := true
 	if sf != nil {
 		isOpen = sf.IsOpenAt(time.Now().UTC(), org.Timezone)
 	}
-	storeURL := fmt.Sprintf("https://%s.%s", org.Slug, s.rootDomain)
+	storeURL := domain.ResolveStorePublicURL(org.Slug, s.rootDomain, domains)
 
 	eval := domain.EvaluateInbound(*ch, *conv, rules, storeURL, isFirst, isOpen, body)
 	if eval.HandoffToHuman {
@@ -475,7 +495,8 @@ func (s *WhatsAppService) ProcessDebouncedAI(ctx context.Context, orgID, convID 
 	if err != nil {
 		return err
 	}
-	storeURL := fmt.Sprintf("https://%s.%s", org.Slug, s.rootDomain)
+	domains, _ := s.storefrontRepo.ListCustomDomains(ctx, orgID)
+	storeURL := domain.ResolveStorePublicURL(org.Slug, s.rootDomain, domains)
 
 	aiResp, err := s.aiAgent.Chat(ctx, domain.AgentChatRequest{
 		OrgID:          orgID,

@@ -18,6 +18,7 @@ type WhatsAppGateway interface {
 	SendText(ctx context.Context, phoneNumberID, accessToken, toPhone, body string) (waMessageID string, err error)
 	SendMedia(ctx context.Context, phoneNumberID, accessToken, toPhone, mediaType, mediaURL, caption, filename string) (waMessageID string, err error)
 	DownloadMedia(ctx context.Context, accessToken, mediaID string) (data []byte, mimeType string, err error)
+	CheckConnection(ctx context.Context, phoneNumberID, wabaID, accessToken string) (*domain.WAChannelCheckResult, error)
 }
 
 // AIAgentClient calls the internal LangGraph commerce agent service (apps/agent).
@@ -59,6 +60,7 @@ type WhatsAppRepository interface {
 type WhatsAppService interface {
 	SaveChannel(ctx context.Context, orgID int64, ch domain.WhatsAppChannel) (*domain.WhatsAppChannel, error)
 	GetChannel(ctx context.Context, orgID int64) (*domain.WhatsAppChannel, error)
+	VerifyChannelConnection(ctx context.Context, orgID int64) (*domain.WAChannelCheckResult, error)
 
 	CreateRule(ctx context.Context, orgID int64, r domain.WAAutomationRule) (*domain.WAAutomationRule, error)
 	ListRules(ctx context.Context, orgID int64) (domain.WAAutomationRules, error)
