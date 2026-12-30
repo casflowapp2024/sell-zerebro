@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import StorefrontCatalogClient from "@/components/storefront/StorefrontCatalogClient";
 import { StorefrontMaintenancePage } from "@/components/storefront/StorefrontMaintenancePage";
 import type {
@@ -24,6 +25,95 @@ type StoreData =
       products: Product[];
       zones: DeliveryZone[];
     };
+
+async function fetchStoreHead(
+  slug: string
+): Promise<
+  | { kind: "not_found" }
+  | { kind: "maintenance"; info: StorefrontMaintenanceInfo }
+  | { kind: "published"; store: PublicStorefront }
+> {
+  try {
+    const storeRes = await fetch(
+      `${API_URL}/public/stores/${encodeURIComponent(slug)}`,
+      { cache: "no-store" }
+    );
+    if (!storeRes.ok) return { kind: "not_found" };
+
+    const storeBody = (await storeRes.json()) as {
+      success: boolean;
+      data?: (PublicStorefront & { is_published: true }) | StorefrontMaintenanceInfo;
+    };
+    if (!storeBody.success || !storeBody.data) return { kind: "not_found" };
+    if (storeBody.data.is_published === false) {
+      return { kind: "maintenance", info: storeBody.data };
+    }
+    return { kind: "published", store: storeBody.data };
+  } catch {
+    return { kind: "not_found" };
+  }
+}
+
+export async function generateMetadata({
+  params,
+}: StorePageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const head = await fetchStoreHead(slug);
+
+  if (head.kind === "not_found") {
+    return {
+      title: "Tienda no encontrada",
+      description: "No encontramos una tienda publicada en esta dirección.",
+    };
+  }
+
+  if (head.kind === "maintenance") {
+    const title = head.info.organization_name;
+    const description = "Esta tienda se encuentra temporalmente en mantenimiento.";
+    const ogImage = head.info.logo_url ?? undefined;
+    return {
+      title,
+      description,
+      icons: ogImage ? { icon: ogImage } : undefined,
+      openGraph: {
+        title,
+        description,
+        siteName: title,
+        type: "website",
+        images: ogImage ? [{ url: ogImage, alt: title }] : undefined,
+      },
+    };
+  }
+
+  const { organization: org, config } = head.store;
+  const title = org.name;
+  const description =
+    org.description?.trim() ||
+    config.hero.subheadline?.trim() ||
+    config.hero.headline?.trim() ||
+    `Explora el catálogo de ${org.name} y haz tu pedido en línea.`;
+  const ogImage = config.hero.banner_url || org.logo_url || undefined;
+  const iconUrl = org.logo_url || undefined;
+
+  return {
+    title,
+    description,
+    icons: iconUrl ? { icon: iconUrl } : undefined,
+    openGraph: {
+      title,
+      description,
+      siteName: org.name,
+      type: "website",
+      images: ogImage ? [{ url: ogImage, alt: org.name }] : undefined,
+    },
+    twitter: {
+      card: ogImage ? "summary_large_image" : "summary",
+      title,
+      description,
+      images: ogImage ? [ogImage] : undefined,
+    },
+  };
+}
 
 async function fetchStoreData(slug: string): Promise<StoreData> {
   try {
