@@ -190,6 +190,44 @@ type metaSubscribedAppsResponse struct {
 	} `json:"data"`
 }
 
+type metaSubscribeAppResponse struct {
+	Success bool `json:"success"`
+	Error   *struct {
+		Message string `json:"message"`
+		Code    int    `json:"code"`
+	} `json:"error"`
+}
+
+// SubscribeApp registers this app as a webhook subscriber on the given WhatsApp Business Account.
+// Meta requires this per-WABA call (separate from verifying the webhook URL at the App level)
+// before it will deliver any message/status events for that business's phone numbers.
+func (c *MetaCloudClient) SubscribeApp(ctx context.Context, wabaID, accessToken string) error {
+	url := fmt.Sprintf("%s/%s/subscribed_apps", c.baseURL, wabaID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", enums.AuthBearerPrefix+accessToken)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("meta subscribe app failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	raw, _ := io.ReadAll(resp.Body)
+	var parsed metaSubscribeAppResponse
+	_ = json.Unmarshal(raw, &parsed)
+
+	if resp.StatusCode >= 300 || parsed.Error != nil {
+		if parsed.Error != nil {
+			return fmt.Errorf("%s", domain.MapMetaErrorCode(parsed.Error.Code, parsed.Error.Message))
+		}
+		return fmt.Errorf("meta subscribe app status %d: %s", resp.StatusCode, string(raw))
+	}
+	return nil
+}
+
 // CheckConnection queries Meta Graph API to verify credentials, phone status, and optional WABA webhook subscription.
 func (c *MetaCloudClient) CheckConnection(ctx context.Context, phoneNumberID, wabaID, accessToken string) (*domain.WAChannelCheckResult, error) {
 	url := fmt.Sprintf("%s/%s?fields=display_phone_number,verified_name,quality_rating,status", c.baseURL, phoneNumberID)

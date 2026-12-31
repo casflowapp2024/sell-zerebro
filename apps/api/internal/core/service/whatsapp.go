@@ -100,7 +100,19 @@ func (s *WhatsAppService) SaveChannel(ctx context.Context, orgID int64, ch domai
 	if err != nil {
 		return nil, err
 	}
-	return s.decryptChannel(saved)
+
+	result, err := s.decryptChannel(saved)
+	if err != nil {
+		return nil, err
+	}
+
+	if result.WABAID != nil && *result.WABAID != "" && result.AccessToken != "" {
+		if err := s.gateway.SubscribeApp(ctx, *result.WABAID, result.AccessToken); err != nil {
+			slog.Warn("whatsapp subscribe app to waba failed", "org_id", orgID, "waba_id", *result.WABAID, "error", err)
+		}
+	}
+
+	return result, nil
 }
 
 func (s *WhatsAppService) GetChannel(ctx context.Context, orgID int64) (*domain.WhatsAppChannel, error) {
@@ -119,6 +131,11 @@ func (s *WhatsAppService) VerifyChannelConnection(ctx context.Context, orgID int
 	wabaID := ""
 	if ch.WABAID != nil {
 		wabaID = *ch.WABAID
+	}
+	if wabaID != "" && ch.AccessToken != "" {
+		if err := s.gateway.SubscribeApp(ctx, wabaID, ch.AccessToken); err != nil {
+			slog.Warn("whatsapp subscribe app to waba failed", "org_id", orgID, "waba_id", wabaID, "error", err)
+		}
 	}
 	return s.gateway.CheckConnection(ctx, ch.PhoneNumberID, wabaID, ch.AccessToken)
 }

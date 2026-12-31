@@ -19,6 +19,7 @@ type WhatsAppGateway interface {
 	SendMedia(ctx context.Context, phoneNumberID, accessToken, toPhone, mediaType, mediaURL, caption, filename string) (waMessageID string, err error)
 	DownloadMedia(ctx context.Context, accessToken, mediaID string) (data []byte, mimeType string, err error)
 	CheckConnection(ctx context.Context, phoneNumberID, wabaID, accessToken string) (*domain.WAChannelCheckResult, error)
+	SubscribeApp(ctx context.Context, wabaID, accessToken string) error
 }
 
 // AIAgentClient calls the internal LangGraph commerce agent service (apps/agent).
